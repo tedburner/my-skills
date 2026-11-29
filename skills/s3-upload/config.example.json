@@ -1,0 +1,45 @@
+{
+  "default_profile": "tencent",
+  "profiles": {
+    "tencent": {
+      "provider": "tencent",
+      "bucket": "example-1250000000",
+      "region": "ap-guangzhou",
+      "prefix": "blog",
+      "public_base_url": "https://cos-media.example.com",
+      "credentials": {
+        "access_key_id": "${TENCENT_COS_SECRET_ID}",
+        "secret_access_key": "${TENCENT_COS_SECRET_KEY}"
+      }
+    },
+    "aliyun": {
+      "provider": "aliyun",
+      "bucket": "example-oss-bucket",
+      "region": "cn-hangzhou",
+      "prefix": "blog",
+      "public_base_url": "https://oss-media.example.com",
+      "credentials": {
+        "access_key_id": "${ALIYUN_OSS_ACCESS_KEY_ID}",
+        "secret_access_key": "${ALIYUN_OSS_ACCESS_KEY_SECRET}"
+      }
+    },
+    "aws": {
+      "provider": "aws",
+      "bucket": "example-s3-bucket",
+      "region": "ap-southeast-1",
+      "prefix": "blog",
+      "public_base_url": "https://s3-media.example.com"
+    },
+    "cloudflare": {
+      "provider": "cloudflare",
+      "bucket": "example-r2-bucket",
+      "endpoint_url": "https://your-account-id.r2.cloudflarestorage.com",
+      "prefix": "blog",
+      "public_base_url": "https://r2-media.example.com",
+      "credentials": {
+        "access_key_id": "${CLOUDFLARE_R2_ACCESS_KEY_ID}",
+        "secret_access_key": "${CLOUDFLARE_R2_SECRET_ACCESS_KEY}"
+      }
+    }
+  }
+}
