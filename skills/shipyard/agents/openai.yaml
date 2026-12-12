@@ -1,0 +1,4 @@
+interface:
+  display_name: "Shipyard 技术方案流程"
+  short_description: "编写轻量方案或分阶段设计，拆解任务、跟踪验收并恢复项目进度"
+  default_prompt: "使用 $shipyard 为当前需求选择合适的设计模式，记录方案和待确认事项。"

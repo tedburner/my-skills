@@ -38,11 +38,11 @@ skills/<技能名>/
 
 | 技能名称 | 命令 | 说明 |
 |----------|------|------|
-| Git Commit 生成器 | `/git-commit` | 分析改动与仓库规范生成 Gitmoji commit message；含冲突/敏感拦截、纯推送直通、选项菜单确认与跨平台上游分歧检查 |
-| Git Commit（Jira）生成器 | `/git-commit-jira` | 支持 Jira ID 上下文推断与精准 type 判定，生成 `<jira_id> <type>` 规范 message；含冲突/敏感拦截、选项确认与跨平台远程同步检查 |
-| Repo 架构图生成器 | `/repo-architecture-flow` | 跨语言扫描仓库或对比双方案，自动匹配 7 类架构/对比图型（支持工程标准风与 Excalidraw 手绘风），输出 `.svg` 与可编辑 `.drawio` 并内置几何防遮挡自检 |
-| Shipyard 技术方案流程 | `/shipyard` | Spec 驱动开发全流程：支持轻量单文档与完整 HLD/LLD 模式、三档接口模板、本地交付与外部联调解耦验收、归档与跨会话恢复 |
-| S3 文件上传 | `/s3-upload` | 按配置选择腾讯云 COS、阿里云 OSS、AWS S3 或 Cloudflare R2，上传博客素材、生成 Markdown 链接并删除弃用文件 |
+| Git Commit 生成器 | `/git-commit` | 只读检查暂存范围、冲突与敏感风险，生成 Gitmoji 或仓库规范说明，支持四选一确认和独立推送 |
+| Git Commit（Jira）生成器 | `/git-commit-jira` | 按分支与历史区分单号候选，结合改动推断类型，独立检查提交范围、确认与远端分歧 |
+| Repo 架构图生成器 | `/repo-architecture-flow` | 单次扫描收集多语言证据，支持 7 类图型和双主题，校验 SVG 与可编辑 Draw.io 的布局、标签和有向边 |
+| Shipyard 技术方案流程 | `/shipyard` | 轻量设计或 HLD/LLD 分阶段实施，区分本地与外部验收，支持进度、回链校验及跨会话恢复和归档 |
+| S3 文件上传 | `/s3-upload` | 预览并核对 COS、OSS、S3 或 R2 上传计划，检查敏感文件和覆盖风险，生成 Markdown 链接并按授权删除单个对象 |
 
 ---
 

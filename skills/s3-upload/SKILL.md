@@ -1,22 +1,41 @@
 ---
 name: s3-upload
-description: 管理博客和 Markdown 文章的图片与附件。上传本地文件到腾讯云 COS、阿里云 OSS、AWS S3、Cloudflare R2 或已配置的 S3 兼容存储，生成 Markdown 图片嵌入和附件链接，按链接或对象键删除指定云端文件。
+description: 上传博客图片或附件到已配置的 COS、OSS、S3、R2 或兼容存储，生成 Markdown 链接，按明确指定的键或 URL 删除单个云端对象。仅编辑本地文章或移除引用时不操作云端。
 ---
 
 # S3 文件上传
 
-默认读取 `~/.config/s3-upload/config.json`，由其中的 `default_profile` 选择存储目标。用户指定其他已配置的目标时用 `--profile` 临时切换。首次配置、服务商参数和脚本用法见 [配置与用法](references/configuration.md)。
+使用 [上传脚本](scripts/upload.py)。默认按 `~/.config/s3-upload/config.json` 中的 `default_profile` 选择目标，临时切换用 `--profile`。首次使用、切换服务商或排障时读 [配置与用法](references/configuration.md)。示例在技能目录、已激活的虚拟环境中运行，其他目录使用绝对路径。
 
-## 上传并嵌入博客
+## 预览与确认
 
-确认用户要上传的本地图片或附件，包括当前任务已生成的文件。博客场景使用 `--markdown`，返回可直接粘贴的图片嵌入和附件链接。如果用户指定了要编辑的文章和插入位置，使用生成的 Markdown 更新稿件。目标配置需要填写读者可访问的 `public_base_url`。
+1. 只选用户指定的素材，检查文件类型、内容及发布范围。以下 JSON 预览不加载凭据、不访问网络，不加 `--markdown`，以便看到计划与敏感标记。
 
-```bash
-~/.config/s3-upload/.venv/bin/python /path/to/s3-upload/scripts/upload.py --markdown ./cover.png ./report.pdf
+```text
+python scripts/upload.py --dry-run "./cover.png" "./report.pdf"
 ```
 
-默认在配置的前缀下为每个文件生成唯一对象键。`--key` 为单个文件指定完整对象键，覆盖授权不明确时先确认。普通输出为逐行 JSON，包含 `key` 和 `s3_uri`，配有访问域名时还包含 `url` 和 `markdown`。批次遇到错误即停止，保留并报告已上传项。排查后只重试仍需上传的文件。
+2. 展示文件、profile、bucket、对象键和公开链接范围，核对用户对该操作及目标的明确授权。未授权或目标不明时先确认。扫描为启发式，不能检查压缩包内部或图片中的文字。命中 `sensitive` 时暂停并脱敏说明风险，建议更换文件，明确获准后才可传 `--allow-sensitive`。不打印密钥或配置全文。
+3. 默认生成唯一键。只有单文件可用 `--key` 指定完整键。脚本先查询指定键，已存在或无法确认时停止。仅在用户明确允许覆盖该对象后用 `--allow-overwrite`。
 
-## 处理弃用的素材
+## 上传与引用
 
-用户明确要求删除某个云端文件时，从已有上传结果取得完整对象键，或从 Markdown 提取 HTTPS 地址。用 `delete --key` 或 `delete --url` 操作单个对象。URL 必须属于所选配置的 `public_base_url`。目标或删除授权不明确时，先用 `--dry-run` 核对存储桶和对象键，再确认真实删除。仅从稿件移除引用时保留云端对象。
+按原顺序、原配置和相同输入重放预览，替换两个占位符。内容、顺序或目标变化导致校验失败时重新预览并核对授权。
+
+```text
+python scripts/upload.py --batch-id "<batch_id>" --expect-plan "<plan_id>" --markdown "./cover.png" "./report.pdf"
+```
+
+- 博客场景需读者可访问的 `public_base_url`。仅在成功上传后返回图片嵌入和附件链接。用户指定文章和位置时再更新稿件。私有上传省略 `--markdown`，返回 JSON 中的 `key` 与 `s3_uri`。
+- 批次遇错即停。列出已成功、失败和未尝试项。先核查结果不明的对象，只为仍需上传的文件重新预览，避免重复上传。
+
+## 删除单个对象
+
+仅移除稿件引用时保留对象。真实删除须明确授权，先用已知完整键或所选 `public_base_url` 下的 HTTPS 地址预览，核对 profile、bucket 和完整键。提醒链接失效及缓存影响。保留相同目标并传入计划摘要执行。
+
+```text
+python scripts/upload.py delete --dry-run --key "blog/old.png"
+python scripts/upload.py delete --key "blog/old.png" --expect-plan "<plan_id>"
+```
+
+`--url` 和 `--key` 二选一。删除结果不明时先核实，禁止自动重复删除。

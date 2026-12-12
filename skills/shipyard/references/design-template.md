@@ -45,7 +45,7 @@
 
 ### [x] 2. <数据模型或接口点，例如：新增资源>
 
-`POST /api/resources`（遵循公共响应包装，详见 [`api-template.md`](api-template.md) 紧凑接口卡）
+`POST /api/resources`（遵循公共响应包装）
 
 **结论与依据**
 

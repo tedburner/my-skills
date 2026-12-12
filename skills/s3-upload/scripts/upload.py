@@ -2,6 +2,7 @@
 """Upload files to S3-compatible storage and generate Markdown links."""
 
 import argparse
+import hashlib
 import json
 import mimetypes
 import os
@@ -130,6 +131,35 @@ def object_result(name, profile, key):
     return result
 
 
+PRIVATE_FILE = re.compile(
+    r"^\.env(?:\..*)?$|credentials?|service-account|id_rsa|id_ed25519|\.(?:pem|key|p12|pfx)$", re.I)
+PRIVATE_DATA = re.compile(
+    rb"-----BEGIN [^-\n]*PRIVATE KEY-----|://[^\s/:]+:[^\s/@]+@|Bearer\s+\S+"
+    rb"|(?:password|secret|api[_-]?key|token|access[_-]?key(?:_id)?)[\"']?\s*[:=]\s*[\"']?\S", re.I)
+
+
+def fingerprint(stream):
+    digest = hashlib.sha256()
+    sensitive = False
+    tail = b""
+    while True:
+        chunk = stream.read(1024 * 1024)
+        if not chunk:
+            break
+        digest.update(chunk)
+        if not sensitive:
+            sensitive = bool(PRIVATE_DATA.search(tail + chunk))
+        tail = chunk[-256:]
+    return digest.hexdigest(), sensitive
+
+
+def plan_id(profile, objects, delete):
+    # Never serialize credentials into a plan. Bind the ordered list and the endpoint.
+    payload = [profile["endpoint_url"], profile["region"], profile.get("addressing_style", "auto"), delete,
+               [item for _, item in objects]]
+    return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
+
+
 def plan_uploads(args, name, profile):
     if args.key is not None and len(args.files) != 1:
         raise ValueError("--key requires exactly one file")
@@ -141,17 +171,25 @@ def plan_uploads(args, name, profile):
         path = path.expanduser()
         if not path.is_file():
             raise ValueError(f"Not a regular file: {path}")
-        with path.open("rb"):
-            pass
+        if path.is_symlink():
+            raise ValueError(f"Select the actual file instead of a symlink: {path}")
+        path = path.resolve()
+        with path.open("rb") as stream:
+            checksum, sensitive = fingerprint(stream)
+        sensitive = sensitive or bool(PRIVATE_FILE.search(path.name))
         if args.key is None:
-            key = f"{uuid4().hex}/{path.name}"
+            suffix = hashlib.sha256(f"{args.batch_id}:{len(uploads)}:{checksum}".encode()).hexdigest()[:32]
+            key = f"{suffix}/{path.name}"
             if prefix:
                 key = f"{prefix}/{key}"
         else:
             key = args.key
         validate_key(key)
         item = object_result(name, profile, key)
-        item["file"] = str(path)
+        if key.endswith("/"):
+            raise ValueError("Use an object key without a trailing slash")
+        item.update(file=str(path), sha256=checksum, sensitive=sensitive,
+                    explicit_key=args.key is not None, batch_id=args.batch_id)
         if "url" in item:
             label = re.sub(r"([\\\[\]<>`*_~&])", r"\\\1", " ".join(path.name.splitlines()))
             image = (mimetypes.guess_type(path.name)[0] or "").startswith("image/")
@@ -183,7 +221,7 @@ def report(item, markdown_only=False):
     print(item["markdown"] if markdown_only else json.dumps(item, ensure_ascii=False), flush=True)
 
 
-def run_operations(profile, credentials, objects, delete, markdown_only):
+def run_operations(profile, credentials, objects, delete, markdown_only, allow_overwrite=False):
     try:
         import boto3
         from botocore.config import Config
@@ -204,6 +242,7 @@ def run_operations(profile, credentials, objects, delete, markdown_only):
 
     location = "S3 client setup"
     operation = "Delete" if delete else "Upload"
+    index = -1
     try:
         client = boto3.client(
             "s3",
@@ -212,7 +251,7 @@ def run_operations(profile, credentials, objects, delete, markdown_only):
             config=Config(**options),
             **credentials,
         )
-        for path, item in objects:
+        for index, (path, item) in enumerate(objects):
             if delete:
                 location = item["s3_uri"]
                 response = client.delete_object(Bucket=item["bucket"], Key=item["key"])
@@ -221,8 +260,20 @@ def run_operations(profile, credentials, objects, delete, markdown_only):
                     item["delete_marker"] = True
             else:
                 location = str(path)
+                if item["explicit_key"] and not allow_overwrite:
+                    try:
+                        client.head_object(Bucket=item["bucket"], Key=item["key"])
+                    except ClientError as error:
+                        if error.response.get("Error", {}).get("Code") not in ("404", "NotFound", "NoSuchKey"):
+                            raise
+                    else:
+                        print("Object exists. Confirm replacement before --allow-overwrite.", file=sys.stderr)
+                        return 1
                 content_type = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
                 with path.open("rb") as stream:
+                    if fingerprint(stream)[0] != item["sha256"]:
+                        raise ValueError("File changed after inspection")
+                    stream.seek(0)
                     client.upload_fileobj(stream, item["bucket"], item["key"], ExtraArgs={"ContentType": content_type})
                 item["status"] = "uploaded"
             report(item, markdown_only)
@@ -231,11 +282,13 @@ def run_operations(profile, credentials, objects, delete, markdown_only):
         if not isinstance(code, str) or not re.fullmatch(r"[A-Za-z0-9_.-]{1,100}", code):
             code = "ClientError"
         print(f"{operation} failed for {location}: {code}", file=sys.stderr)
-        return 1
     except (BotoCoreError, OSError, ValueError) as error:
         print(f"{operation} failed for {location}: {type(error).__name__}", file=sys.stderr)
-        return 1
-    return 0
+    else:
+        return 0
+    for _, pending in objects[index + 1:]:
+        print(f"Not attempted: {pending['key']}", file=sys.stderr)
+    return 1
 
 
 def main():
@@ -249,6 +302,7 @@ def main():
     parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG, help=f"JSON config (default: {DEFAULT_CONFIG})")
     parser.add_argument("--profile", help="Storage profile; defaults to default_profile in config")
     parser.add_argument("--dry-run", action="store_true", help="Show targets without loading credentials or making requests")
+    parser.add_argument("--expect-plan", help="Require this exact plan_id from a JSON dry-run")
     if delete:
         target = parser.add_mutually_exclusive_group(required=True)
         target.add_argument("--key", help="Exact object key to delete")
@@ -258,12 +312,29 @@ def main():
         parser.add_argument("files", nargs="+", type=Path, help="Local files to upload")
         parser.add_argument("--key", help="Exact object key for one file; may overwrite an existing object")
         parser.add_argument("--markdown", action="store_true", help="Print Markdown embeds and links instead of JSON")
+        parser.add_argument("--batch-id", help="Reuse a preview batch_id with --expect-plan")
+        parser.add_argument("--allow-sensitive", action="store_true", help="After explicit approval only")
+        parser.add_argument("--allow-overwrite", action="store_true", help="Allow replacing the specified --key")
         args = parser.parse_args(argv)
+        if args.batch_id is not None and not re.fullmatch("[a-f0-9]{32}", args.batch_id):
+            parser.error("Invalid --batch-id")
+        if args.batch_id and not args.dry_run and not args.expect_plan:
+            parser.error("Reusing --batch-id requires --expect-plan")
+        if args.allow_overwrite and not args.key:
+            parser.error("--allow-overwrite requires --key")
+        args.batch_id = args.batch_id or uuid4().hex
 
     try:
         name, profile = load_profile(args.config.expanduser(), args.profile)
         objects = [(None, plan_delete(args, name, profile))] if delete else plan_uploads(args, name, profile)
+        digest = plan_id(profile, objects, delete)
+        if args.expect_plan is not None and digest != args.expect_plan:
+            raise ValueError("Plan changed. Preview again before proceeding.")
+        for _, item in objects:
+            item["plan_id"] = digest
         if not args.dry_run:
+            if not delete and not args.allow_sensitive and any(item["sensitive"] for _, item in objects):
+                raise ValueError("Possible sensitive upload. Review JSON --dry-run before --allow-sensitive.")
             credentials = credential_options(profile)
     except (OSError, ValueError) as error:
         print(error, file=sys.stderr)
@@ -274,7 +345,8 @@ def main():
         for _, item in objects:
             report(item, markdown_only)
         return 0
-    return run_operations(profile, credentials, objects, delete, markdown_only)
+    return run_operations(profile, credentials, objects, delete, markdown_only,
+                          allow_overwrite=getattr(args, "allow_overwrite", False))
 
 
 if __name__ == "__main__":

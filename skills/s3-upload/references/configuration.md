@@ -2,14 +2,14 @@
 
 ## 选择存储目标
 
-在技能目录执行命令创建本地配置和 Python 环境。示例配置不会覆盖已有的 `config.json`。
+在技能目录用 Python 3 创建虚拟环境和仅在不存在时写入的配置。Windows 可将 `python` 换为 `py -3`，macOS/Linux 可用 `python3`。若配置已存在，跳过最后一条命令。
 
-```bash
-mkdir -p ~/.config/s3-upload
-(umask 077; set -C; cat config.example.json > ~/.config/s3-upload/config.json)
-python3 -m venv ~/.config/s3-upload/.venv
-~/.config/s3-upload/.venv/bin/python -m pip install -r requirements.txt
+```text
+python -m venv .venv
+python -c "from pathlib import Path; p=Path.home()/'.config/s3-upload/config.json'; p.parent.mkdir(parents=True, exist_ok=True); p.touch(mode=0o600, exist_ok=False); p.write_bytes(Path('config.example.json').read_bytes())"
 ```
+
+激活环境后执行 `python -m pip install -r requirements.txt`。PowerShell 使用 `.\.venv\Scripts\Activate.ps1`，bash/zsh 使用 `source .venv/bin/activate`。已有虚拟环境可直接使用对应解释器，不必重新安装。优先使用环境变量，不把凭据粘贴到对话或仓库。
 
 修改 `default_profile` 即可切换日常使用的目标，例如从 `"tencent"` 改成 `"aliyun"`、`"aws"` 或 `"cloudflare"`。每组配置的名称可自定，由组内的 `provider` 决定采用哪套默认参数。`--profile <名称>` 可以临时切换，`--config <路径>` 可以指定另一份配置文件。
 
@@ -28,20 +28,17 @@ python3 -m venv ~/.config/s3-upload/.venv
 
 把 `public_base_url` 改为博客读者可访问的 HTTPS 地址，例如桶的公开访问域名或已经配置好的 CDN 域名。允许包含固定路径，脚本会在其后原样拼接编码后的对象键，因此域名或 CDN 路径需要对应桶内的同名对象。上传沿用现有访问权限。仅需上传私有文件时可移除 `public_base_url`，使用普通输出查询对象键。
 
-```bash
-~/.config/s3-upload/.venv/bin/python scripts/upload.py --markdown ./cover.png ./report.pdf
-```
+在 [主流程](../SKILL.md) 中查看预览、授权和执行命令。JSON 输出每行一个对象，包含批次标识 `batch_id` 和计划摘要 `plan_id`。先预览，再使用同一批次及摘要执行。新批次会生成新键，重放同一批次可能写入同一对象，不用它盲目重试。脚本仍支持单次上传，适用于已明确授权且无需固定预览键的调用。
 
-图片输出 `![cover.png](https://...)`，PDF 等附件输出 `[report.pdf](https://...)`。未指定 `--key` 时，每次上传都会在可选的 `prefix` 下生成唯一对象键，预览也会重新生成随机部分。要预览固定路径，上传时和预览时传相同的 `--key`。
+`--markdown` 只输出图片 `![cover.png](https://...)` 或附件 `[report.pdf](https://...)`，URL 路径按 UTF-8 编码。指定 `--key` 时需要读取对象元数据的权限。存在性查询与上传之间存在并发窗口，如不能接受覆盖，请使用默认随机键。
 
 ## 删除弃用的图片或附件
 
-使用 Markdown 括号内的 URL 或上传结果里的完整 `key`。以下示例先预览，再删除所选配置中对应的云端对象。
-
-```bash
-~/.config/s3-upload/.venv/bin/python scripts/upload.py delete --dry-run --url 'https://cos-media.example.com/blog/old-cover.png'
-~/.config/s3-upload/.venv/bin/python scripts/upload.py delete --url 'https://cos-media.example.com/blog/old-cover.png'
-~/.config/s3-upload/.venv/bin/python scripts/upload.py delete --key 'blog/obsolete.pdf'
+```text
+python scripts/upload.py delete --dry-run --url "https://cos-media.example.com/blog/old-cover.png"
+python scripts/upload.py delete --url "https://cos-media.example.com/blog/old-cover.png" --expect-plan "<plan_id>"
 ```
+
+URL 不得含查询、片段或其他配置的域名。可用 `--key` 指定完整键，禁止批量或前缀删除。
 
 删除凭据需要对该对象有删除权限。已开启版本控制的桶通常会添加删除标记并保留历史版本。仍被文章引用的链接在删除后会失效，CDN 可能会在缓存到期前继续提供内容。[腾讯云 COS 删除标记](https://intl.cloud.tencent.com/zh/document/product/436/36716) · [AWS DeleteObject](https://docs.aws.amazon.com/boto3/latest/reference/services/s3/client/delete_object.html)

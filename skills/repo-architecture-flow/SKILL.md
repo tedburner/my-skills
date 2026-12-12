@@ -1,8 +1,6 @@
 ---
 name: repo-architecture-flow
-description: >
-  扫描代码仓库或根据技术方案生成风格统一、可维护的自上而下架构流程图与方案对比图，同时输出 .svg 展示图与可编辑 .drawio 源文件（支持严谨工程风与 Excalidraw 手绘科普风）。
-  当用户要求生成、刷新、标准化项目架构图、代码分层图、调用链路图、多方案/竞品架构对比图（A vs B），或按手绘信息图风格绘制架构图时使用；不用于纯服务器/K8s 物理部署拓扑（除非用户明确指定部署视角）。
+description: 依据代码或方案绘制、更新项目分层、调用链及双方案对比图，输出 SVG 和可编辑 Draw.io，支持工程与手绘风。纯部署拓扑仅在用户明确要求时使用。
 ---
 
 # Repo Architecture Flow
@@ -28,11 +26,11 @@ description: >
 
 ### 1. 采集架构证据
 
-1. **单仓库 / 双仓库代码扫描**：浏览顶层目录、构建文件、`AGENTS.md` / `CLAUDE.md` / `README.md`，并对每个本地目标仓库运行事实采集脚本（自动识别多语言入口、消费者、定时任务/状态图、核心服务、出站客户端、存储适配并脱敏配置）：
+1. **单仓库 / 双仓库代码扫描**：浏览顶层目录、构建文件、`AGENTS.md` / `CLAUDE.md` / `README.md`，并对每个本地目标仓库运行[事实采集脚本](scripts/collect_architecture_facts.py)（自动识别多语言入口、消费者、定时任务/状态图、核心服务、出站客户端、存储适配并脱敏配置）：
    ```text
-   python <skill-dir>/scripts/collect_architecture_facts.py --root <repo-root>
+   python "<skill-dir>/scripts/collect_architecture_facts.py" --root "<repo-root>" --json
    ```
-   脚本输出仅作为代码证据；边界不清时继续人工阅读核心源码确认真实调用链。
+   `syntax`、`name`、`config` 分别是语法匹配、命名线索和配置线索。检查跳过及截断统计，按需限定 `--source-root` / `--resources-root` 或提高 `--max-items`。逐条沿源码核对真实调用和方向，未证实的关系标为待确认或省略。不要把敏感配置写入产物。
 2. **方案/竞品对比场景（无单一本地仓库时）**：若用户提供的是两套框架/方案资料、设计文档或参考图做 `A vs B` 架构对比，基于已核实的源码、官方文档或用户输入提炼双边核心链路与差异维度，不凭空编造未证实的组件。
 
 ### 2. 检查存量架构图（增量优先）
@@ -60,7 +58,7 @@ description: >
 
 ### 4. 生成 `.drawio` 与 `.svg`
 
-严格遵循 [`references/drawio-svg-spec.md`](references/drawio-svg-spec.md) 生成两份结构与文案完全一致的文件：
+复用同一组节点、标签、布局、边及端点数据生成两个文件，按规范写入 SVG 对照属性。遵循 [`references/drawio-svg-spec.md`](references/drawio-svg-spec.md) 生成两份结构与文案完全一致的文件：
 
 - **图层顺序固定**：背景层外框与高亮底块 → **所有连接线（edge）** → 标题条/说明文本/模块卡片 → 节点内嵌胶囊徽章（`badge-*`），杜绝线条盖住文字。
 - **正交走线**：只允许垂直、水平和 90 度正交折线（手绘风可在折角处用小圆角过渡），走层间空白通道并锚定模块上下外边界；**严禁斜向跨层连线与中心穿字连线**。
@@ -68,14 +66,14 @@ description: >
 
 ### 5. 运行脚本自检与修复闭环
 
-生成或修改 `.svg` 与 `.drawio` 后，**必须执行几何与结构校验脚本**：
+生成或修改 `.svg` 与 `.drawio` 后，**必须执行[几何与结构校验脚本](scripts/validate_diagram.py)**：
 
 ```text
-python <skill-dir>/scripts/validate_diagram.py --svg <svg-path> --drawio <drawio-path>
+python "<skill-dir>/scripts/validate_diagram.py" --svg "<svg-path>" --drawio "<drawio-path>" --strict
 ```
 
-- 脚本自动检查：XML 合法性、占位符残留、`shape=image` 伪编辑嵌入、连线排在模块卡片之后的图层违规、非正交斜线、父容器越界、同级卡片重叠（兼容合规内嵌 `badge-*` 胶囊与 `hl-*` 标题高亮底条）、文本容量溢出及双产物术语一致性。
-- 若存在 `[ERROR]` 或遮挡 `[WARN]`，按「删减次要文案 → 扩大卡片与层间距 → 改用层间总线 → 微调字号」优先级修复后重跑脚本直至通过；未做浏览器/diagrams.net 视觉渲染检查时，须在最终回复中如实说明已完成 XML 与几何防遮挡脚本校验。
+- 检查 XML、编辑性、图层、正交走线、重复 ID、失效端点、重叠和文案容量，以及双产物的标签、节点和有向边。`--strict` 遇到警告也失败。旧图没有对照属性时可先省略该参数诊断，补齐后复检。
+- 先修复结构与内容，再精简文案、扩大卡片或调整路线，重跑校验。穿卡与文本容量是估算，自动路由和实际字形仍需视觉复核。无法排除警告时说明具体原因，分别报告脚本结果与渲染检查状态，不宣称未执行的检查通过。
 
 ---
 

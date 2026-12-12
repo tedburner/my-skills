@@ -4,7 +4,7 @@ for .svg and .drawio architecture diagrams (supports both Engineering Standard
 and Sketch / Excalidraw themes, including A-vs-B comparison diagrams).
 
 Cross-platform using only the Python standard library.
-Exit code: 0 when no [ERROR] is found, 1 otherwise.
+Exit 1 on errors, or on any warning when --strict is set.
 """
 
 from __future__ import annotations
@@ -18,13 +18,14 @@ import sys
 import urllib.parse
 import xml.etree.ElementTree as ET
 import zlib
-from dataclasses import dataclass
+from collections import Counter
+from dataclasses import dataclass, field
 from pathlib import Path
 
 PLACEHOLDER_RE = re.compile(r"\b(?:TODO|FIXME|TBD)\b|\[PROJECT\]|<project>|\ufffd")
 HTML_BR_RE = re.compile(r"<\s*br\s*/?\s*>|</\s*(?:p|div|li|tr)\s*>", re.IGNORECASE)
 HTML_TAG_RE = re.compile(r"<[^>]+>")
-CJK_RE = re.compile(r"[\u4e00-\u9fff]{2,}")
+TOKEN = re.compile(r"[\u4e00-\u9fff]|[^\W_\u4e00-\u9fff]+")
 SVG_TOKEN_RE = re.compile(r"[MmLlHhVvQqCcAaZz]|[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?")
 BADGE_ID_RE = re.compile(r"^(?:badge|pill|tag|chip)[-_]", re.IGNORECASE)
 HIGHLIGHT_ID_RE = re.compile(r"^(?:hl|highlight)[-_]", re.IGNORECASE)
@@ -80,8 +81,57 @@ def estimate_line_px(text: str, font_size: float) -> float:
     return width
 
 
-def extract_cjk_terms(text: str) -> set[str]:
-    return set(CJK_RE.findall(text))
+@dataclass
+class Diagram:
+    labels: Counter = field(default_factory=Counter)
+    nodes: dict = field(default_factory=dict)
+    edges: Counter = field(default_factory=Counter)
+
+
+def tokens(text):
+    # Preserve multiplicity while tolerating line wrapping and punctuation.
+    return TOKEN.findall(text)
+
+
+def unique_ids(elements, errors):
+    seen = set()
+    for elem in elements:
+        key = elem.get("id")
+        if key and key in seen:
+            errors.append(f"Duplicate id: {key}")
+        seen.add(key)
+
+
+def compare(svg, drawio, errors, warnings):
+    if not svg.labels or not drawio.labels:
+        warnings.append("Missing text labels, cannot verify content")
+    if svg.labels != drawio.labels:
+        errors.append(f"Label mismatch: SVG only {list(svg.labels - drawio.labels)[:6]}, "
+                      f"Draw.io only {list(drawio.labels - svg.labels)[:6]}")
+    if not svg.nodes:
+        warnings.append("No SVG data-node metadata, cannot verify node identity")
+    elif svg.nodes != drawio.nodes:
+        changed = [k for k in sorted(svg.nodes.keys() | drawio.nodes.keys())
+                   if svg.nodes.get(k) != drawio.nodes.get(k)]
+        errors.append(f"Node ID or label mismatch: {changed[:6]}")
+    if not svg.edges and drawio.edges:
+        warnings.append("Missing SVG data-source/data-target, cannot verify edge directions")
+    elif svg.edges != drawio.edges:
+        errors.append("Directed edge mismatch between SVG and Draw.io")
+
+
+def check_crossings(eid, points, cards, endpoints, warnings):
+    for card in cards:
+        if card.cell_id in endpoints:
+            continue
+        left, right = card.x + 2, card.x + card.w - 2
+        top, bottom = card.y + 2, card.y + card.h - 2
+        for (x, y), (u, v) in zip(points, points[1:]):
+            vertical = abs(x-u) < 0.1 and left < x < right and min(y,v) < bottom and max(y,v) > top
+            horizontal = abs(y-v) < 0.1 and top < y < bottom and min(x,u) < right and max(x,u) > left
+            if vertical or horizontal:
+                warnings.append(f"Draw.io edge '{eid}' may cross card '{card.cell_id}'")
+                break
 
 
 def is_enclosed(inner: Box, outer: Box, tol: float = 2.5) -> bool:
@@ -224,11 +274,11 @@ def iter_svg_non_defs(elem: ET.Element) -> list[ET.Element]:
     return out
 
 
-def validate_svg(path: Path, errors: list[str], warnings: list[str]) -> set[str]:
-    cjk_terms: set[str] = set()
+def validate_svg(path: Path, errors: list[str], warnings: list[str]) -> Diagram:
+    graph = Diagram()
     if not path.exists():
         errors.append(f"SVG file does not exist: {path}")
-        return cjk_terms
+        return graph
 
     raw = path.read_text(encoding="utf-8", errors="replace")
     if PLACEHOLDER_RE.search(raw):
@@ -238,14 +288,28 @@ def validate_svg(path: Path, errors: list[str], warnings: list[str]) -> set[str]
         root = ET.fromstring(raw)
     except ET.ParseError as exc:
         errors.append(f"SVG XML parse error in {path.name}: {exc}")
-        return cjk_terms
+        return graph
 
     if strip_ns(root.tag).lower() != "svg":
         errors.append(f"SVG root element is <{strip_ns(root.tag)}>, expected <svg>")
-        return cjk_terms
+        return graph
 
     if not (root.attrib.get("viewBox") or (root.attrib.get("width") and root.attrib.get("height"))):
         warnings.append("SVG root lacks both viewBox and explicit width/height attributes")
+
+    unique_ids(root.iter(), errors)
+    for elem in iter_svg_non_defs(root):
+        if "data-node" in elem.attrib:
+            node = elem.get("data-node")
+            if node in graph.nodes:
+                errors.append(f"Duplicate data-node: {node}")
+            graph.nodes[node] = [word for child in elem.iter() if strip_ns(child.tag) == "text"
+                                 for word in tokens(" ".join(child.itertext()))]
+        if "data-source" in elem.attrib or "data-target" in elem.attrib:
+            graph.edges[elem.get("data-source"), elem.get("data-target")] += 1
+    for src, tgt in graph.edges:
+        if src not in graph.nodes or tgt not in graph.nodes:
+            errors.append(f"Unknown SVG edge endpoint: {src} -> {tgt}")
 
     first_text_idx: int | None = None
     late_edges = 0
@@ -258,8 +322,8 @@ def validate_svg(path: Path, errors: list[str], warnings: list[str]) -> set[str]
         if tag == "text":
             if first_text_idx is None:
                 first_text_idx = idx
-            full_text = "".join(elem.itertext()).strip()
-            cjk_terms.update(extract_cjk_terms(full_text))
+            full_text = " ".join(elem.itertext()).strip()
+            graph.labels.update(tokens(full_text))
             fs_str = elem.attrib.get("font-size", "").replace("px", "").strip()
             if fs_str:
                 try:
@@ -306,7 +370,7 @@ def validate_svg(path: Path, errors: list[str], warnings: list[str]) -> set[str]
             "place edges before cards/text so lines stay in the background layer"
         )
 
-    return cjk_terms
+    return graph
 
 
 def load_mxgraph_root(diagram_elem: ET.Element, errors: list[str]) -> ET.Element | None:
@@ -343,11 +407,11 @@ def is_inline_badge_in_card(small: Box, big: Box) -> bool:
     return small.h <= big.h * 0.85 and small_area <= big_area * 0.38 and len(html_to_lines(small.raw_value)) == 1
 
 
-def validate_drawio(path: Path, errors: list[str], warnings: list[str]) -> set[str]:
-    cjk_terms: set[str] = set()
+def validate_drawio(path: Path, errors: list[str], warnings: list[str]) -> Diagram:
+    graph = Diagram()
     if not path.exists():
         errors.append(f"Draw.io file does not exist: {path}")
-        return cjk_terms
+        return graph
 
     raw = path.read_text(encoding="utf-8", errors="replace")
     if PLACEHOLDER_RE.search(raw):
@@ -357,22 +421,25 @@ def validate_drawio(path: Path, errors: list[str], warnings: list[str]) -> set[s
         xml_root = ET.fromstring(raw)
     except ET.ParseError as exc:
         errors.append(f"Draw.io XML parse error in {path.name}: {exc}")
-        return cjk_terms
+        return graph
 
     if strip_ns(xml_root.tag) != "mxfile":
         errors.append(f"Draw.io root element is <{strip_ns(xml_root.tag)}>, expected <mxfile>")
-        return cjk_terms
+        return graph
 
     diagrams = [elem for elem in xml_root.iter() if strip_ns(elem.tag) == "diagram"]
     if not diagrams:
         errors.append("Draw.io <mxfile> contains no <diagram> element")
-        return cjk_terms
+        return graph
 
+    if len(diagrams) > 1:
+        warnings.append("Only the first Draw.io page was checked")
     graph_model = load_mxgraph_root(diagrams[0], errors)
     if graph_model is None:
-        return cjk_terms
+        return graph
 
     cells = [elem for elem in graph_model.iter() if strip_ns(elem.tag) == "mxCell"]
+    unique_ids(cells, errors)
     rel_boxes: dict[str, Box] = {}
     parent_children: dict[str, list[str]] = {}
     edges: list[tuple[int, ET.Element, dict[str, str]]] = []
@@ -386,12 +453,17 @@ def validate_drawio(path: Path, errors: list[str], warnings: list[str]) -> set[s
         if "image" in style_map or "data:image" in style_str or style_map.get("shape") == "image":
             errors.append(f"Draw.io cell id='{cid}' embeds an image instead of native editable mxGraph shapes")
 
-        for line in html_to_lines(val):
-            cjk_terms.update(extract_cjk_terms(line))
+        words = tokens(" ".join(html_to_lines(val)))
+        graph.labels.update(words)
 
         if cell.attrib.get("vertex") == "1":
+            if not cell.get("id"):
+                errors.append("Draw.io vertex missing id")
+            if words:
+                graph.nodes[cid] = words
             geom = next((c for c in cell if strip_ns(c.tag) == "mxGeometry"), None)
             if geom is None:
+                errors.append(f"Draw.io vertex '{cid}' missing geometry")
                 continue
             try:
                 x = float(geom.attrib.get("x", "0"))
@@ -400,6 +472,9 @@ def validate_drawio(path: Path, errors: list[str], warnings: list[str]) -> set[s
                 h = float(geom.attrib.get("height", "0"))
             except ValueError:
                 errors.append(f"Draw.io vertex id='{cid}' has non-numeric mxGeometry")
+                continue
+            if not all(math.isfinite(n) for n in (x, y, w, h)):
+                errors.append(f"Non-finite geometry: {cid}")
                 continue
             pid = cell.attrib.get("parent", "1")
             rel_boxes[cid] = Box(cid, pid, x, y, w, h, style_str, val, idx)
@@ -494,15 +569,31 @@ def validate_drawio(path: Path, errors: list[str], warnings: list[str]) -> set[s
             warnings.append(f"Draw.io edge id='{eid}' lacks edgeStyle=orthogonalEdgeStyle (risk of diagonal line)")
         src = cell.attrib.get("source")
         tgt = cell.attrib.get("target")
-        if src in abs_boxes and tgt in abs_boxes:
-            sb, tb = abs_boxes[src], abs_boxes[tgt]
-            s_cx, t_cx = sb.x + sb.w / 2.0, tb.x + tb.w / 2.0
-            geom = next((c for c in cell if strip_ns(c.tag) == "mxGeometry"), None)
-            has_points = geom is not None and any(strip_ns(c.tag) == "Array" for c in geom)
-            if abs(s_cx - t_cx) > 60 and not has_points and "exitY" not in smap and "entryY" not in smap:
-                warnings.append(
-                    f"Draw.io cross-column edge id='{eid}' ({src} -> {tgt}) has neither exitY/entryY nor explicit mxPoint waypoints"
-                )
+        if src not in abs_boxes or tgt not in abs_boxes:
+            errors.append(f"Unknown Draw.io edge endpoint '{eid}': {src} -> {tgt}")
+            continue
+        graph.edges[src, tgt] += 1
+        sb, tb = abs_boxes[src], abs_boxes[tgt]
+        s_cx, t_cx = sb.x + sb.w / 2.0, tb.x + tb.w / 2.0
+        geom = next((c for c in cell if strip_ns(c.tag) == "mxGeometry"), None)
+        has_points = geom is not None and any(strip_ns(c.tag) == "Array" for c in geom)
+        try:
+            px, py = abs_xy(cell.get("parent", "1"))
+            route = [(sb.x + sb.w * float(smap.get("exitX", .5)),
+                      sb.y + sb.h * float(smap.get("exitY", .5)))]
+            if has_points:
+                route.extend((px + float(p.get("x", "0")), py + float(p.get("y", "0")))
+                             for array in geom if array.get("as") == "points"
+                             for p in array if strip_ns(p.tag) == "mxPoint")
+            route.append((tb.x + tb.w * float(smap.get("entryX", .5)),
+                          tb.y + tb.h * float(smap.get("entryY", .5))))
+            check_crossings(eid, route, leaf_cards, {src, tgt}, warnings)
+        except ValueError:
+            errors.append(f"Invalid edge coordinates: {eid}")
+        if abs(s_cx - t_cx) > 60 and not has_points and "exitY" not in smap and "entryY" not in smap:
+            warnings.append(
+                f"Draw.io cross-column edge id='{eid}' ({src} -> {tgt}) has neither exitY/entryY nor explicit mxPoint waypoints"
+            )
 
     # Child bounds vs explicit parent container
     for cid, b in abs_boxes.items():
@@ -560,6 +651,9 @@ def validate_drawio(path: Path, errors: list[str], warnings: list[str]) -> set[s
             font_size = float(smap.get("fontSize", "12"))
         except ValueError:
             font_size = 12.0
+        if not math.isfinite(font_size) or font_size <= 0:
+            errors.append(f"Draw.io invalid fontSize for '{cid}'")
+            continue
         if font_size < 10.0:
             warnings.append(f"Draw.io vertex id='{cid}' has fontSize={font_size:g} (< 10px minimum)")
         is_compact_pill = bool(BADGE_ID_RE.match(cid)) or b.h <= 28.0
@@ -577,13 +671,14 @@ def validate_drawio(path: Path, errors: list[str], warnings: list[str]) -> set[s
                 f"need ~{needed_h:.0f}px height, box height is {b.h:.0f}px"
             )
 
-    return cjk_terms
+    return graph
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Validate SVG and Draw.io architecture diagrams.")
     parser.add_argument("--svg", type=Path, help="Path to generated .svg diagram.")
     parser.add_argument("--drawio", type=Path, help="Path to generated .drawio diagram.")
+    parser.add_argument("--strict", action="store_true", help="Treat warnings as failures")
     args = parser.parse_args()
 
     if not args.svg and not args.drawio:
@@ -591,22 +686,14 @@ def main() -> int:
 
     errors: list[str] = []
     warnings: list[str] = []
-    svg_terms: set[str] = set()
-    drawio_terms: set[str] = set()
-
     if args.svg:
-        svg_terms = validate_svg(args.svg, errors, warnings)
+        svg = validate_svg(args.svg, errors, warnings)
     if args.drawio:
-        drawio_terms = validate_drawio(args.drawio, errors, warnings)
-
-    if args.svg and args.drawio and svg_terms and drawio_terms:
-        overlap = svg_terms & drawio_terms
-        smaller = min(len(svg_terms), len(drawio_terms))
-        if smaller >= 4 and len(overlap) / smaller < 0.5:
-            warnings.append(
-                f"Low label overlap between SVG and Draw.io ({len(overlap)}/{smaller} shared Chinese terms); "
-                "ensure both files represent the exact same version and module names"
-            )
+        drawio = validate_drawio(args.drawio, errors, warnings)
+    if args.svg and args.drawio and not errors:
+        compare(svg, drawio, errors, warnings)
+    if args.strict and warnings:
+        errors.append("Strict mode rejects warnings")
 
     for err in errors:
         print(f"[ERROR] {err}")

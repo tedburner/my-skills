@@ -9,10 +9,11 @@ Java/Kotlin, Python, TypeScript/JavaScript, and Go, and redacts inline secrets.
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
 from pathlib import Path
-from typing import Iterable
+from collections import Counter
 
 CODE_EXTENSIONS = {".java", ".kt", ".kts", ".py", ".ts", ".tsx", ".js", ".jsx", ".go"}
 CONFIG_EXTENSIONS = {".yml", ".yaml", ".properties", ".toml", ".json", ".ini", ".conf"}
@@ -56,7 +57,7 @@ TEST_FILE_RE = re.compile(
     re.IGNORECASE,
 )
 SENSITIVE_FILE_RE = re.compile(
-    r"(?:^\.env(?:\..+)?$|.*(?:secret|credential|keystore|id_rsa|id_ed25519).*|\.(?:pem|key|p12|pfx)$)",
+    r"(?:^\.env(?:\..+)?$|.*(?:secret|credential|keystore|id_rsa|id_ed25519).*|.*\.(?:pem|key|p12|pfx)$)",
     re.IGNORECASE,
 )
 ARCH_DIR_KEYWORDS = {
@@ -131,230 +132,106 @@ PATTERNS: dict[str, re.Pattern[str]] = {
 
 CONFIG_KEY_RE = re.compile(
     r"\b(?:url|uri|host|port|topic|queue|bootstrap[-_.]?servers?|redis|mongodb|mysql|postgres|"
-    r"kafka|rabbitmq|rocketmq|nacos|consul|etcd|feign|grpc|triton|milvus|elasticsearch|opensearch)\b\s*[:=]",
+    r"kafka|rabbitmq|rocketmq|nacos|consul|etcd|feign|grpc|triton|milvus|elasticsearch|opensearch)\b[\"']?\s*[:=]",
     re.IGNORECASE,
 )
-URL_CRED_RE = re.compile(r"(://[^/\s:@]+:)([^@\s]+)(@)")
-SECRET_KV_RE = re.compile(
-    r"((?:password|passwd|pwd|secret|token|api[-_.]?key|access[-_.]?key|private[-_.]?key|ak|sk)"
-    r"\s*[:=]\s*[\"']?)([^\"'\s,#]+)",
-    re.IGNORECASE,
-)
+CREDENTIAL = re.compile(
+    r"""(?:password|passwd|pwd|secret|token|authorization|cookie|api[-_.]?key|access[-_.]?key(?:_id)?|private[-_.]?key|\bak|\bsk)["']?\s*[:=]"""
+    r"|(?:bearer|basic)\s+\S+|://[^/\s]+@|-----BEGIN .*PRIVATE KEY-----", re.I)
 MAX_FILE_BYTES = 1_000_000
-
-
-def rel(path: Path, root: Path) -> str:
-    try:
-        return str(path.relative_to(root)).replace("\\", "/")
-    except ValueError:
-        return str(path).replace("\\", "/")
+META = {"package-lock.json", "pnpm-lock.yaml", "yarn.lock", "tsconfig.json", "jsconfig.json", "openai.yaml"}
+CONFIG = "Config & External Endpoints (Redacted)"
 
 
 def redact_line(line: str) -> str:
-    line = URL_CRED_RE.sub(r"\1[REDACTED]\3", line)
-    line = SECRET_KV_RE.sub(r"\1[REDACTED]", line)
-    return line
+    # A quoted credential may contain separators, escapes or whitespace.
+    return "[REDACTED]" if CREDENTIAL.search(line) else line
 
 
-def iter_files(
-    search_root: Path,
-    extensions: set[str] | None = None,
-    include_tests: bool = False,
-) -> Iterable[Path]:
-    if not search_root.exists():
-        return
-    for dirpath, dirnames, filenames in os.walk(search_root):
-        dirnames[:] = sorted(
-            name
-            for name in dirnames
-            if name not in SKIP_DIRS
-            and not name.startswith(".git")
-            and (include_tests or name.lower() not in TEST_DIR_NAMES)
-        )
-        base = Path(dirpath)
-        for filename in sorted(filenames):
-            path = base / filename
-            if not include_tests and TEST_FILE_RE.match(filename):
+def collect(root, source, resources, include_tests, limit):
+    stats = Counter()
+    sections = {name: [] for name in ["Top-Level Structure", "Detected Build Modules",
+                                      "Architecture & Package Directories", *PATTERNS, CONFIG]}
+    truncated = Counter()
+
+    def add(section, value, cap=limit):
+        if len(sections[section]) < cap:
+            sections[section].append(value)
+        else:
+            truncated[section] += 1
+
+    def unreadable(_):
+        stats["unreadable"] += 1
+
+    for dirname, dirs, names in os.walk(root, onerror=unreadable):
+        base = Path(dirname)
+        before = len(dirs)
+        dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS and not d.startswith(".git")
+                         and (include_tests or d.lower() not in TEST_DIR_NAMES)
+                         and not (base / d).is_symlink())
+        stats["skipped_dirs"] += before - len(dirs)
+        relative = base.relative_to(root).as_posix()
+        if base == root:
+            for name in dirs:
+                add("Top-Level Structure", name + "/")
+            for name in sorted(names):
+                if name in BUILD_FILES or name.startswith(("README", "AGENTS", "CLAUDE", "Makefile", "Dockerfile", "docker-compose")):
+                    add("Top-Level Structure", name)
+        modules = sorted(BUILD_FILES.intersection(names))
+        if modules:
+            add("Detected Build Modules", f"{relative} ({', '.join(modules)})", 60)
+        in_source = base == source or source in base.parents
+        in_config = base == resources or resources in base.parents
+        if in_source and base != root and (base.name.lower() in ARCH_DIR_KEYWORDS or
+                base.parent.name.lower() in {"interfaces", "application", "domain", "infrastructure"}):
+            add("Architecture & Package Directories", relative, 120)
+
+        for name in sorted(names):
+            file = base / name
+            if SENSITIVE_FILE_RE.match(name):
+                stats["sensitive_files"] += 1
                 continue
-            if extensions is not None and path.suffix.lower() not in extensions:
+            if not include_tests and TEST_FILE_RE.match(name):
+                stats["test_files"] += 1
+                continue
+            code = in_source and file.suffix.lower() in CODE_EXTENSIONS
+            config = in_config and file.suffix.lower() in CONFIG_EXTENSIONS and name not in META
+            if not (code or config):
+                stats["out_of_scope"] += 1
                 continue
             try:
-                if path.stat().st_size > MAX_FILE_BYTES:
+                if file.is_symlink() or not file.is_file() or file.stat().st_size > MAX_FILE_BYTES:
+                    stats["large_or_special"] += 1
                     continue
-            except OSError:
+                data = file.read_bytes()
+            except OSError as exc:
+                unreadable(exc)
                 continue
-            yield path
-
-
-def read_text(path: Path) -> str:
-    for encoding in ("utf-8", "utf-8-sig", "gb18030", "latin-1"):
-        try:
-            return path.read_text(encoding=encoding)
-        except (UnicodeDecodeError, OSError):
-            continue
-    try:
-        return path.read_text(errors="replace")
-    except OSError:
-        return ""
-
-
-def print_section(title: str) -> None:
-    print()
-    print(f"## {title}")
-
-
-def print_top_level_and_modules(root: Path) -> None:
-    print_section("Top-Level Structure")
-    interesting = re.compile(
-        r"^(?:README|AGENTS|CLAUDE|Makefile|Dockerfile|docker-compose|build|settings|pom|package|pyproject|go\.mod|Cargo)",
-        re.IGNORECASE,
-    )
-    for child in sorted(root.iterdir(), key=lambda p: (not p.is_dir(), p.name.lower())):
-        if child.name in SKIP_DIRS:
-            continue
-        if child.is_dir():
-            print(f"- {child.name}/")
-        elif interesting.search(child.name):
-            print(f"- {child.name}")
-
-    print_section("Detected Build Modules")
-    modules: list[str] = []
-    for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = sorted(d for d in dirnames if d not in SKIP_DIRS)
-        matched = sorted(f for f in filenames if f in BUILD_FILES)
-        if matched:
-            rel_dir = rel(Path(dirpath), root)
-            modules.append(f"- {rel_dir} ({', '.join(matched)})")
-            if len(modules) >= 60:
-                modules.append("- ... truncated after 60 modules")
-                break
-    if modules:
-        for item in modules:
-            print(item)
-    else:
-        print("- none found")
-
-
-def print_arch_directories(root: Path, search_root: Path, include_tests: bool) -> None:
-    print_section("Architecture & Package Directories")
-    if not search_root.exists():
-        print(f"- skipped: {rel(search_root, root)} does not exist")
-        return
-    matched_dirs: list[str] = []
-    for dirpath, dirnames, _ in os.walk(search_root):
-        dirnames[:] = sorted(
-            d
-            for d in dirnames
-            if d not in SKIP_DIRS and (include_tests or d.lower() not in TEST_DIR_NAMES)
-        )
-        current = Path(dirpath)
-        if current == root:
-            continue
-        normalized = rel(current, root)
-        parts = [p.lower() for p in normalized.split("/")]
-        if parts[-1] in ARCH_DIR_KEYWORDS or (
-            len(parts) >= 2 and parts[-2] in {"interfaces", "application", "domain", "infrastructure"}
-        ):
-            matched_dirs.append(normalized)
-            if len(matched_dirs) >= 120:
-                break
-    if not matched_dirs:
-        print("- none found")
-        return
-    for item in matched_dirs[:120]:
-        print(f"- {item}")
-    if len(matched_dirs) >= 120:
-        print("- ... truncated after 120 directories")
-
-
-def scan_pattern(
-    root: Path,
-    search_root: Path,
-    title: str,
-    pattern: re.Pattern[str],
-    include_tests: bool,
-    max_items: int,
-) -> None:
-    print_section(title)
-    if not search_root.exists():
-        print(f"- skipped: {rel(search_root, root)} does not exist")
-        return
-    hits = 0
-    for path in iter_files(search_root, CODE_EXTENSIONS, include_tests=include_tests):
-        text = read_text(path)
-        for index, raw_line in enumerate(text.splitlines(), start=1):
-            stripped = raw_line.strip()
-            if not stripped or stripped.startswith(("//", "#", "/*", "*")):
-                continue
-            if pattern.search(stripped):
-                hits += 1
-                if hits <= max_items:
-                    snippet = redact_line(stripped)
+            for encoding in ("utf-8-sig", "gb18030", "latin-1"):
+                try:
+                    content = data.decode(encoding)
+                    break
+                except UnicodeDecodeError:
+                    continue
+            stats["files_read"] += 1
+            rules = PATTERNS if code else {CONFIG: CONFIG_KEY_RE}
+            for index, line in enumerate(content.splitlines(), 1):
+                line = line.strip()
+                if not line or line.startswith(("//", "#", "/*", "*", "<!--")):
+                    continue
+                for title, rule in rules.items():
+                    match = rule.search(line)
+                    if not match:
+                        continue
+                    hint = match.group().startswith(("class ", "interface ", "type "))
+                    kind = "config" if config else ("name" if hint else "syntax")
+                    snippet = redact_line(line)
                     if len(snippet) > 160:
                         snippet = snippet[:157] + "..."
-                    print(f"- {rel(path, root)}:{index}: {snippet}")
-    if hits == 0:
-        print("- none found")
-    elif hits > max_items:
-        print(f"- ... truncated ({hits - max_items} more matches omitted; pass --max-items to expand)")
-
-
-def print_config(root: Path, config_root: Path, include_tests: bool, max_items: int) -> None:
-    print_section("Config & External Endpoints (Redacted)")
-    if not config_root.exists():
-        print(f"- skipped: {rel(config_root, root)} does not exist")
-        return
-    hits = 0
-    skipped_sensitive: list[str] = []
-    lock_or_meta_files = {
-        "package-lock.json",
-        "pnpm-lock.yaml",
-        "yarn.lock",
-        "tsconfig.json",
-        "jsconfig.json",
-        "openai.yaml",
-    }
-
-    for dirpath, dirnames, filenames in os.walk(config_root):
-        dirnames[:] = sorted(
-            d
-            for d in dirnames
-            if d not in SKIP_DIRS and (include_tests or d.lower() not in TEST_DIR_NAMES)
-        )
-        base = Path(dirpath)
-        for filename in sorted(filenames):
-            path = base / filename
-            if SENSITIVE_FILE_RE.match(filename):
-                skipped_sensitive.append(rel(path, root))
-                continue
-            if filename in lock_or_meta_files or path.suffix.lower() not in CONFIG_EXTENSIONS:
-                continue
-            try:
-                if path.stat().st_size > MAX_FILE_BYTES:
-                    continue
-            except OSError:
-                continue
-            text = read_text(path)
-            for index, raw_line in enumerate(text.splitlines(), start=1):
-                stripped = raw_line.strip()
-                if not stripped or stripped.startswith(("#", "//", "<!--")):
-                    continue
-                if CONFIG_KEY_RE.search(stripped):
-                    hits += 1
-                    if hits <= max_items:
-                        safe_line = redact_line(stripped)
-                        if len(safe_line) > 160:
-                            safe_line = safe_line[:157] + "..."
-                        print(f"- {rel(path, root)}:{index}: {safe_line}")
-
-    if hits == 0:
-        print("- none found")
-    elif hits > max_items:
-        print(f"- ... truncated ({hits - max_items} more config lines omitted)")
-    if skipped_sensitive:
-        preview = ", ".join(skipped_sensitive[:10])
-        suffix = "..." if len(skipped_sensitive) > 10 else ""
-        print(f"- skipped sensitive files (not read): {preview}{suffix}")
+                    add(title, {"path": file.relative_to(root).as_posix(), "line": index,
+                                "kind": kind, "snippet": snippet})
+    return {"source": source.relative_to(root).as_posix(), "resources": resources.relative_to(root).as_posix(),
+            "stats": stats, "truncated": truncated, "sections": sections}
 
 
 def parse_args() -> argparse.Namespace:
@@ -386,32 +263,39 @@ def parse_args() -> argparse.Namespace:
         default=60,
         help="Maximum matches printed per section (default: 60).",
     )
-    return parser.parse_args()
+    parser.add_argument("--json", action="store_true", help="Emit structured evidence and coverage")
+    args = parser.parse_args()
+    if args.max_items < 1:
+        parser.error("--max-items must be positive")
+    return args
 
 
-def main() -> None:
+def main():
     args = parse_args()
     root = Path(args.root).resolve()
-    explicit_src = args.source_root or args.java_root
-    source_root = (root / explicit_src).resolve() if explicit_src else root
-    config_root = (root / args.resources_root).resolve() if args.resources_root else root
-
+    source = (root / (args.source_root or args.java_root or ".")).resolve()
+    resources = (root / (args.resources_root or ".")).resolve()
+    for path in (root, source, resources):
+        if not path.is_dir() or (path != root and root not in path.parents):
+            raise SystemExit(f"Expected a directory within the repository: {path}")
+    result = collect(root, source, resources, args.include_tests, args.max_items)
+    if args.json:
+        print(json.dumps(result, indent=2))
+        return
     print("# Architecture Scan Facts")
-    print()
-    print(f"Generated from: {root}")
-
-    print_top_level_and_modules(root)
-    print_arch_directories(root, source_root, include_tests=args.include_tests)
-    for title, pattern in PATTERNS.items():
-        scan_pattern(
-            root,
-            source_root,
-            title,
-            pattern,
-            include_tests=args.include_tests,
-            max_items=args.max_items,
-        )
-    print_config(root, config_root, include_tests=args.include_tests, max_items=args.max_items)
+    print(f"Source: {result['source']} | Resources: {result['resources']}")
+    print("Scan counts:", json.dumps(result["stats"]))
+    for title, items in result["sections"].items():
+        print(f"\n## {title}")
+        if not items:
+            print("- none found")
+        for item in items:
+            if isinstance(item, str):
+                print("-", item)
+            else:
+                print(f"- {item['path']}:{item['line']} [{item['kind']}] {item['snippet']}")
+        if title in result["truncated"]:
+            print(f"- truncated: {result['truncated'][title]} more")
 
 
 if __name__ == "__main__":

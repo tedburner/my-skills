@@ -1,3 +1,4 @@
 interface:
   display_name: "S3 文件上传"
-  short_description: "上传博客图片和附件到 S3 兼容存储，生成 Markdown 链接并清理弃用文件"
+  short_description: "预览并上传博客图片或附件到 S3 兼容存储，生成链接或清理指定对象"
+  default_prompt: "使用 $s3-upload 预览待上传的博客素材和存储目标，确认后生成 Markdown 链接。"
