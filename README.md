@@ -14,6 +14,31 @@
 
 ---
 
+## 安装方式
+
+### 方式一：发给 Agent 自动安装（推荐）
+
+将下面这段提示词直接发给 Claude Code、Codex、Antigravity 或其他可执行本地命令的 Agent（可按需把「全部技能」改为单个技能名，如 `article-translate`）：
+
+> 请帮我安装 `https://github.com/tedburner/my-skills` 中的全部技能（或仅安装 `skills/<技能名>`）。先克隆或拉取仓库，识别我当前客户端对应的 skills 目录，通过复制或软链安装到该目录。保留我已有的其他技能，遇到同名冲突先向我确认再覆盖；若安装 `s3-upload` 请提示我按需安装 `requirements.txt`。安装完成后核对文件并告诉我安装路径与结果。
+
+### 方式二：手动安装
+
+克隆仓库后，将 `skills/<技能名>` 复制或软链到对应客户端的 skills 目录即可：
+
+```text
+git clone https://github.com/tedburner/my-skills.git
+```
+
+| 客户端 | 常见用户级 Skills 目录 |
+|--------|------------------------|
+| Claude Code | `~/.claude/skills/` |
+| Codex | `~/.codex/skills/` |
+| Antigravity | `~/.gemini/antigravity/skills/` |
+| 通用跨客户端 | `~/.agents/skills/` |
+
+---
+
 ## 本地检查
 
 在仓库根目录使用 Python 3.9+ 和 Git。按环境将 `python` 换成 `python3` 或 `py -3`。每个技能可单独安装。
