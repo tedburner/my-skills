@@ -148,6 +148,80 @@ class ArticleTranslateHelperTests(unittest.TestCase):
             self.assertIn("URL missing", joined)
             self.assertIn("Forbidden glossary variant", joined)
 
+    def test_split_preserves_frontmatter_headings_tables_and_code_blocks(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            src = base / "article.md"
+            work_dir = base / "work"
+            out_file = base / "merged.md"
+
+            src.write_text(
+                "---\n"
+                "# yaml comment should not count as markdown heading\n"
+                "title: Original Title\n"
+                "url: https://example.com/post\n"
+                "---\n\n"
+                "# Intro\n\n"
+                + ("alpha " * 35)
+                + "\n\n"
+                "## Data Table\n\n"
+                "| Col A | Col B |\n"
+                "| --- | --- |\n"
+                "| 1 | 2 |\n\n"
+                "## Code Sample\n\n"
+                "```python\n"
+                "def greet():\n"
+                "    return 'hello'\n"
+                "```\n\n"
+                "![architecture diagram](images/arch.png)\n",
+                encoding="utf-8",
+            )
+
+            res_stats = run_helper("stats", str(src))
+            self.assertEqual(res_stats.returncode, 0, res_stats.stderr)
+            stats_data = json.loads(res_stats.stdout)
+            self.assertTrue(stats_data["has_frontmatter"])
+            self.assertEqual(stats_data["heading_count"], 3)
+            self.assertEqual(stats_data["image_count"], 1)
+
+            res_split = run_helper("split", str(src), str(work_dir), "--max-words", "30")
+            self.assertEqual(res_split.returncode, 0, res_split.stderr)
+            split_data = json.loads(res_split.stdout)
+            self.assertTrue(split_data["has_frontmatter"])
+            self.assertGreaterEqual(split_data["chunk_count"], 2)
+            self.assertTrue((work_dir / "frontmatter.md").is_file())
+            self.assertTrue((work_dir / "chunks.md").is_file())
+            self.assertTrue((work_dir / ".translate-work-marker").is_file())
+
+            # Verify no chunk ends with an orphaned heading and code fence stays intact.
+            all_chunk_texts = []
+            for meta in split_data["chunks"]:
+                chunk_text = (work_dir / meta["file"]).read_text(encoding="utf-8")
+                all_chunk_texts.append(chunk_text)
+                last_non_empty = [ln.strip() for ln in chunk_text.splitlines() if ln.strip()][-1]
+                self.assertFalse(last_non_empty.startswith("#"), f"Orphaned heading in {meta['file']}")
+                self.assertEqual(chunk_text.count("```") % 2, 0, f"Unbalanced fence in {meta['file']}")
+
+            # Simulate translated frontmatter and chunks, then merge and verify.
+            (work_dir / "frontmatter.t2.md").write_text(
+                "---\nsourceTitle: Original Title\nsourceUrl: https://example.com/post\ntitle: 译文标题\n---\n",
+                encoding="utf-8",
+            )
+            for idx, chunk_text in enumerate(all_chunk_texts, start=1):
+                (work_dir / f"chunk-{idx:02d}.t2.md").write_text(chunk_text, encoding="utf-8")
+
+            res_merge = run_helper("merge", str(work_dir), str(out_file))
+            self.assertEqual(res_merge.returncode, 0, res_merge.stderr)
+            merge_data = json.loads(res_merge.stdout)
+            self.assertEqual(merge_data["frontmatter_source"], "frontmatter.t2.md")
+            self.assertTrue(out_file.read_text(encoding="utf-8").startswith("---\nsourceTitle: Original Title"))
+
+            res_verify = run_helper("verify", str(src), str(out_file), "--strict-paragraphs")
+            self.assertEqual(res_verify.returncode, 0, res_verify.stdout)
+            verify_data = json.loads(res_verify.stdout)
+            self.assertTrue(verify_data["ok"])
+            self.assertEqual(verify_data["images"], ["![architecture diagram](images/arch.png)"])
+
 
 if __name__ == "__main__":
     unittest.main()

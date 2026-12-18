@@ -4,7 +4,8 @@
 Subcommands:
   init    Initialize a temporary translation working directory with a safety marker.
   stats   Compute word/CJK counts, Markdown structure stats, route and delivery mode.
-  merge   Concatenate chunk-NN.t2.md files in numeric order into the target output file.
+  split   Split a Markdown article at safe block boundaries into chunk-NN.src.md files.
+  merge   Concatenate optional frontmatter and chunk-NN.t2.md files in numeric order.
   verify  Validate headings, code blocks, placeholders, URLs, paragraphs, and glossary.
   cleanup Safely remove a verified temporary translation working directory.
 """
@@ -16,12 +17,13 @@ import json
 from pathlib import Path
 import re
 import shutil
-import sys
 
 MARKER_NAME = ".translate-work-marker"
 
+FRONTMATTER_RE = re.compile(r"\A(---[ \t]*\r?\n.*?\r?\n---[ \t]*(?:\r?\n|\Z))", re.S)
 FENCE_RE = re.compile(r"^[ \t]*(`{3,}|~{3,})(.*)$")
 HEADING_RE = re.compile(r"^[ \t]*(#{1,6})[ \t]+\S")
+TABLE_LINE_RE = re.compile(r"^[ \t]*\|.*\|[ \t]*$")
 CJK_RE = re.compile(r"[\u4e00-\u9fff]")
 WORD_RE = re.compile(r"\b[A-Za-z0-9]+(?:['’-][A-Za-z0-9]+)*\b")
 SENTENCE_SPLIT_RE = re.compile(r"[.!?。！？]+(?:\s|$)")
@@ -30,12 +32,23 @@ PLACEHOLDER_RE = re.compile(
 )
 MD_LINK_URL_RE = re.compile(r"\]\((https?://[^)\s]+)\)")
 BARE_URL_RE = re.compile(r"(?<![(\w])(https?://[^\s<>)\"']+)")
+MD_IMAGE_RE = re.compile(r"!\[[^\]]*\]\([^)]+\)")
+WIKI_IMAGE_RE = re.compile(r"!\[\[[^\]]+\]\]")
 CHUNK_FILE_RE = re.compile(r"^chunk-(\d+)\.t2\.md$")
+
+
+def split_frontmatter(text: str) -> tuple[str, str]:
+    """Separate optional leading YAML frontmatter from Markdown body."""
+    match = FRONTMATTER_RE.match(text)
+    if not match:
+        return "", text
+    return match.group(1), text[match.end():]
 
 
 def parse_markdown_structure(text: str) -> dict:
     """Split Markdown into prose lines and structural metadata without external deps."""
-    lines = text.splitlines()
+    _, body = split_frontmatter(text)
+    lines = body.splitlines()
     in_fence = False
     fence_char = ""
     fence_len = 0
@@ -59,9 +72,9 @@ def parse_markdown_structure(text: str) -> dict:
             continue
         if in_fence:
             if fence_match:
-                token = fence_match.group(1)
+                fence_close = fence_match.group(1)
                 rest = fence_match.group(2).strip()
-                if token[0] == fence_char and len(token) >= fence_len and not rest:
+                if fence_close[0] == fence_char and len(fence_close) >= fence_len and not rest:
                     in_fence = False
             continue
 
@@ -81,7 +94,7 @@ def parse_markdown_structure(text: str) -> dict:
             in_paragraph = False
 
     prose_text = "\n".join(prose_lines)
-    # Strip inline code spans before counting placeholders and URLs in prose.
+    # Strip inline code spans before counting placeholders, URLs, and images in prose.
     prose_no_inline_code = re.sub(r"`[^`\n]+`", "", prose_text)
 
     placeholders = Counter(PLACEHOLDER_RE.findall(prose_no_inline_code))
@@ -93,6 +106,8 @@ def parse_markdown_structure(text: str) -> dict:
         if cleaned not in urls:
             urls[cleaned] += 1
 
+    images = MD_IMAGE_RE.findall(prose_no_inline_code) + WIKI_IMAGE_RE.findall(prose_no_inline_code)
+
     return {
         "headings": headings,
         "code_langs": code_langs,
@@ -100,10 +115,125 @@ def parse_markdown_structure(text: str) -> dict:
         "prose_text": prose_text,
         "placeholders": placeholders,
         "urls": urls,
+        "images": images,
     }
 
 
+def _block_counts(block: str) -> tuple[int, int]:
+    return len(WORD_RE.findall(block)), len(CJK_RE.findall(block))
+
+
+def split_markdown_blocks(body: str) -> list[str]:
+    """Group Markdown body into indivisible blocks (code fences, tables, paragraphs).
+
+    Headings are merged with the immediately following block so a heading is never
+    orphaned at the end of a chunk.
+    """
+    lines = body.splitlines()
+    raw_blocks: list[tuple[bool, str]] = []  # (is_heading, content)
+    buf: list[str] = []
+    in_fence = False
+    fence_char = ""
+    fence_len = 0
+    in_table = False
+
+    def flush(is_heading: bool = False) -> None:
+        if buf:
+            text = "\n".join(buf).strip("\n")
+            if text.strip():
+                raw_blocks.append((is_heading, text))
+            buf.clear()
+
+    for line in lines:
+        fence_match = FENCE_RE.match(line)
+        if not in_fence and fence_match:
+            flush()
+            in_table = False
+            in_fence = True
+            fence_seq = fence_match.group(1)
+            fence_char = fence_seq[0]
+            fence_len = len(fence_seq)
+            buf.append(line)
+            continue
+        if in_fence:
+            buf.append(line)
+            if fence_match:
+                fence_close = fence_match.group(1)
+                rest = fence_match.group(2).strip()
+                if fence_close[0] == fence_char and len(fence_close) >= fence_len and not rest:
+                    in_fence = False
+                    flush()
+            continue
+
+        if TABLE_LINE_RE.match(line):
+            if not in_table:
+                flush()
+                in_table = True
+            buf.append(line)
+            continue
+        if in_table:
+            flush()
+            in_table = False
+
+        if HEADING_RE.match(line):
+            flush()
+            buf.append(line)
+            flush(is_heading=True)
+            continue
+
+        if not line.strip():
+            flush()
+            continue
+
+        buf.append(line)
+
+    flush()
+
+    # Attach each heading block to the following block so headings are never orphaned.
+    grouped: list[str] = []
+    pending_headings: list[str] = []
+    for is_heading, block in raw_blocks:
+        if is_heading:
+            pending_headings.append(block)
+        elif pending_headings:
+            grouped.append("\n\n".join([*pending_headings, block]))
+            pending_headings.clear()
+        else:
+            grouped.append(block)
+    if pending_headings:
+        if grouped:
+            grouped[-1] = grouped[-1] + "\n\n" + "\n\n".join(pending_headings)
+        else:
+            grouped.append("\n\n".join(pending_headings))
+    return grouped
+
+
+def pack_chunks(blocks: list[str], max_words: int = 700, max_cjk: int = 1000) -> list[str]:
+    """Pack indivisible blocks into chunks without exceeding target word/CJK budgets."""
+    chunks: list[str] = []
+    current: list[str] = []
+    cur_words = 0
+    cur_cjk = 0
+
+    for block in blocks:
+        b_words, b_cjk = _block_counts(block)
+        if current and (cur_words + b_words > max_words or cur_cjk + b_cjk > max_cjk):
+            chunks.append("\n\n".join(current) + "\n")
+            current = [block]
+            cur_words = b_words
+            cur_cjk = b_cjk
+        else:
+            current.append(block)
+            cur_words += b_words
+            cur_cjk += b_cjk
+
+    if current:
+        chunks.append("\n\n".join(current) + "\n")
+    return chunks
+
+
 def compute_stats(text: str) -> dict:
+    frontmatter, _ = split_frontmatter(text)
     structure = parse_markdown_structure(text)
     prose = structure["prose_text"]
     cjk_count = len(CJK_RE.findall(prose))
@@ -117,6 +247,7 @@ def compute_stats(text: str) -> dict:
         and cjk_count <= 200
         and len(structure["headings"]) == 0
         and len(structure["code_langs"]) == 0
+        and not frontmatter
     ):
         route = "short"
     elif word_count > 2000 or cjk_count > 3000:
@@ -133,6 +264,8 @@ def compute_stats(text: str) -> dict:
         "paragraph_count": structure["paragraph_count"],
         "heading_count": len(structure["headings"]),
         "code_block_count": len(structure["code_langs"]),
+        "image_count": len(structure["images"]),
+        "has_frontmatter": bool(frontmatter),
         "route": route,
         "delivery": delivery,
     }
@@ -201,11 +334,11 @@ def verify_translation(
             f"Code block language tags differ: source={src['code_langs']}, translated={dst['code_langs']}."
         )
 
-    for token, count in src["placeholders"].items():
-        if dst["placeholders"].get(token, 0) < count:
+    for placeholder, count in src["placeholders"].items():
+        if dst["placeholders"].get(placeholder, 0) < count:
             errors.append(
-                f"Placeholder missing or reduced: {token} (source={count}, "
-                f"translated={dst['placeholders'].get(token, 0)})."
+                f"Placeholder missing or reduced: {placeholder} (source={count}, "
+                f"translated={dst['placeholders'].get(placeholder, 0)})."
             )
 
     for url in src["urls"]:
@@ -243,6 +376,7 @@ def verify_translation(
         "ok": len(errors) == 0,
         "errors": errors,
         "warnings": warnings,
+        "images": dst["images"],
         "summary": {
             "source_headings": len(src["headings"]),
             "translated_headings": len(dst["headings"]),
@@ -250,15 +384,22 @@ def verify_translation(
             "translated_paragraphs": dst_p,
             "source_code_blocks": len(src["code_langs"]),
             "translated_code_blocks": len(dst["code_langs"]),
+            "image_count": len(dst["images"]),
         },
     }
 
 
+def _ensure_work_dir(work_dir: Path) -> Path:
+    resolved = work_dir.resolve()
+    resolved.mkdir(parents=True, exist_ok=True)
+    marker = resolved / MARKER_NAME
+    if not marker.exists():
+        marker.write_text("article-translate work directory\n", encoding="utf-8")
+    return resolved
+
+
 def cmd_init(args: argparse.Namespace) -> int:
-    work_dir = Path(args.work_dir).resolve()
-    work_dir.mkdir(parents=True, exist_ok=True)
-    marker = work_dir / MARKER_NAME
-    marker.write_text("article-translate work directory\n", encoding="utf-8")
+    work_dir = _ensure_work_dir(Path(args.work_dir))
     print(json.dumps({"ok": True, "work_dir": str(work_dir)}, ensure_ascii=False))
     return 0
 
@@ -271,6 +412,52 @@ def cmd_stats(args: argparse.Namespace) -> int:
     result = compute_stats(src_path.read_text(encoding="utf-8"))
     result["ok"] = True
     print(json.dumps(result, ensure_ascii=False, indent=2))
+    return 0
+
+
+def cmd_split(args: argparse.Namespace) -> int:
+    src_path = Path(args.source_file)
+    if not src_path.is_file():
+        print(json.dumps({"ok": False, "error": f"Source file not found: {src_path}"}, ensure_ascii=False))
+        return 1
+    work_dir = _ensure_work_dir(Path(args.work_dir))
+    raw = src_path.read_text(encoding="utf-8")
+    frontmatter, body = split_frontmatter(raw)
+
+    if frontmatter:
+        (work_dir / "frontmatter.md").write_text(frontmatter, encoding="utf-8")
+
+    blocks = split_markdown_blocks(body)
+    chunks = pack_chunks(blocks, max_words=args.max_words, max_cjk=args.max_cjk)
+    if not chunks:
+        print(json.dumps({"ok": False, "error": "Source body is empty."}, ensure_ascii=False))
+        return 1
+
+    manifest_lines = ["# Chunks Manifest", ""]
+    chunk_meta: list[dict] = []
+    width = max(2, len(str(len(chunks))))
+    for idx, content in enumerate(chunks, start=1):
+        fname = f"chunk-{idx:0{width}d}.src.md"
+        (work_dir / fname).write_text(content, encoding="utf-8")
+        words, cjk = _block_counts(content)
+        first_line = next((ln.strip() for ln in content.splitlines() if ln.strip()), "")[:60]
+        manifest_lines.append(f"- `{fname}`: {words} words / {cjk} CJK — {first_line}")
+        chunk_meta.append({"index": idx, "file": fname, "words": words, "cjk": cjk, "preview": first_line})
+
+    (work_dir / "chunks.md").write_text("\n".join(manifest_lines) + "\n", encoding="utf-8")
+    print(
+        json.dumps(
+            {
+                "ok": True,
+                "work_dir": str(work_dir),
+                "has_frontmatter": bool(frontmatter),
+                "chunk_count": len(chunks),
+                "chunks": chunk_meta,
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+    )
     return 0
 
 
@@ -290,13 +477,28 @@ def cmd_merge(args: argparse.Namespace) -> int:
         print(json.dumps({"ok": False, "error": "No chunk-NN.t2.md files found."}, ensure_ascii=False))
         return 1
     chunk_items.sort(key=lambda pair: pair[0])
-    merged = "\n\n".join(path.read_text(encoding="utf-8").strip() for _, path in chunk_items) + "\n"
+
+    frontmatter_prefix = ""
+    frontmatter_source = None
+    for candidate in ("frontmatter.t2.md", "frontmatter.md"):
+        fm_path = work_dir / candidate
+        if fm_path.is_file():
+            frontmatter_prefix = fm_path.read_text(encoding="utf-8").strip() + "\n\n"
+            frontmatter_source = candidate
+            break
+
+    merged = frontmatter_prefix + "\n\n".join(path.read_text(encoding="utf-8").strip() for _, path in chunk_items) + "\n"
     out_path = Path(args.output_file)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(merged, encoding="utf-8")
     print(
         json.dumps(
-            {"ok": True, "chunks_merged": len(chunk_items), "output_file": str(out_path.resolve())},
+            {
+                "ok": True,
+                "chunks_merged": len(chunk_items),
+                "frontmatter_source": frontmatter_source,
+                "output_file": str(out_path.resolve()),
+            },
             ensure_ascii=False,
         )
     )
@@ -360,7 +562,14 @@ def build_parser() -> argparse.ArgumentParser:
     p_stats.add_argument("source_file")
     p_stats.set_defaults(func=cmd_stats)
 
-    p_merge = sub.add_parser("merge", help="Merge chunk-NN.t2.md files into one file.")
+    p_split = sub.add_parser("split", help="Split Markdown into safe block-boundary chunks.")
+    p_split.add_argument("source_file")
+    p_split.add_argument("work_dir")
+    p_split.add_argument("--max-words", type=int, default=700)
+    p_split.add_argument("--max-cjk", type=int, default=1000)
+    p_split.set_defaults(func=cmd_split)
+
+    p_merge = sub.add_parser("merge", help="Merge optional frontmatter and chunk-NN.t2.md files.")
     p_merge.add_argument("work_dir")
     p_merge.add_argument("output_file")
     p_merge.set_defaults(func=cmd_merge)
