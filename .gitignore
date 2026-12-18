@@ -1,0 +1,17 @@
+# macOS / OS metadata
+.DS_Store
+._*
+Thumbs.db
+
+# Python cache
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Local agent / tool temp files
+.zcode/
+.translate-work/
+
+# Local skill packages & scratch exports
+skills/*.zip
+*.miora
