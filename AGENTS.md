@@ -38,8 +38,7 @@ skills/<技能名>/
 
 | 技能名称 | 命令 | 说明 |
 |----------|------|------|
-| Git Commit 生成器 | `/git-commit` | 只读检查暂存范围、冲突与敏感风险，生成 Gitmoji 或仓库规范说明，支持四选一确认和独立推送 |
-| Git Commit（Jira）生成器 | `/git-commit-jira` | 按分支与历史区分单号候选，结合改动推断类型，独立检查提交范围、确认与远端分歧 |
+| Git Commit 生成器 | `/git-commit` | 检查暂存范围、冲突与敏感风险，按 Gitmoji、Jira 或仓库规范拟稿，支持单号推断、四选一确认和独立推送 |
 | Repo 架构图生成器 | `/repo-architecture-flow` | 单次扫描收集多语言证据，支持 7 类图型和双主题，校验 SVG 与可编辑 Draw.io 的布局、标签和有向边 |
 | Shipyard 技术方案流程 | `/shipyard` | 轻量设计或 HLD/LLD 分阶段实施，区分本地与外部验收，支持进度、回链校验及跨会话恢复和归档 |
 | S3 文件上传 | `/s3-upload` | 预览并核对 COS、OSS、S3 或 R2 上传计划，检查敏感文件和覆盖风险，生成 Markdown 链接并按授权删除单个对象 |

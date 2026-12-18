@@ -25,24 +25,35 @@ class GitInspection(unittest.TestCase):
         return subprocess.run(["git", *args], cwd=self.root, capture_output=True, check=check,
                               env=self.env).returncode
 
-    def inspect(self, expected=0):
-        for name in ("git-commit", "git-commit-jira"):
-            proc = subprocess.run([sys.executable, "-B", SKILLS / name / "scripts/inspect_git.py"],
-                                  cwd=self.root, env=self.env, capture_output=True)
-            self.assertEqual(proc.returncode, expected, proc.stderr)
-            self.assertNotIn(b"FAKE_VALUE", proc.stdout)
-            result = json.loads(proc.stdout)
-            self.assertEqual("jira_candidates" in result, name.endswith("jira"))
-            yield result
+    def inspect(self, expected=0, *extra_args):
+        script = SKILLS / "git-commit/scripts/inspect_git.py"
+        proc = subprocess.run([sys.executable, "-B", script, *extra_args], cwd=self.root,
+                              env=self.env, capture_output=True)
+        self.assertEqual(proc.returncode, expected, proc.stderr)
+        self.assertNotIn(b"FAKE_VALUE", proc.stdout)
+        return json.loads(proc.stdout) if proc.stdout.strip() else proc.stderr.decode(errors="replace")
 
-    def commit(self, text):
-        (self.root / "file.txt").write_text(text, encoding="utf-8")
-        self.git("add", "file.txt")
-        self.git("commit", "-m", "OTHER-45 example")
+    def test_jira_candidates_by_source(self):
+        self.git("branch", "-m", "main")
+        self.assertEqual(self.inspect()["jira_candidates"], {"branch": [], "history": []})
+        self.commit("base")
+        self.assertEqual(self.inspect()["jira_candidates"], {"branch": [], "history": ["OTHER-45"]})
+        self.git("checkout", "-b", "topic/demo-123-DEMO-123-other-46")
+        for i in range(5):
+            self.git("commit", "--allow-empty", "-m", f"demo-{i} DEMO-{i}", "-m", "BODY-9")
+        self.assertEqual(self.inspect()["jira_candidates"], {
+            "branch": ["DEMO-123", "OTHER-46"],
+            "history": ["DEMO-4", "DEMO-3", "DEMO-2", "DEMO-1", "DEMO-0", "OTHER-45"],
+        })
+
+    def commit(self, text, filename="file.txt", message="OTHER-45 example"):
+        (self.root / filename).write_text(text, encoding="utf-8")
+        self.git("add", filename)
+        self.git("commit", "-m", message)
 
     def test_unborn_and_partial_staging(self):
-        for result in self.inspect():
-            self.assertEqual(result["tracking"]["state"], "unborn")
+        result = self.inspect()
+        self.assertEqual(result["tracking"]["state"], "unborn")
         self.commit("base")
         file = self.root / "改动 1.txt"
         file.write_text('token="FAKE_VALUE"', encoding="utf-8")
@@ -51,12 +62,12 @@ class GitInspection(unittest.TestCase):
         (self.root / ".env").touch()
         (self.root / "Thumbs.db").touch()
         before = (self.root / ".git/index").read_bytes()
-        for result in self.inspect():
-            files = {f["path"]: f for f in result["files"]}
-            self.assertEqual(files[file.name]["flags"], {"index": "possible-secret"})
-            self.assertEqual(files[".env"]["flags"]["worktree"], "sensitive-name")
-            self.assertEqual(files["Thumbs.db"]["flags"]["worktree"], "noise")
-            self.assertEqual(result["tracking"]["state"], "unset")
+        result = self.inspect()
+        files = {f["path"]: f for f in result["files"]}
+        self.assertEqual(files[file.name]["flags"], {"index": "possible-secret"})
+        self.assertEqual(files[".env"]["flags"]["worktree"], "sensitive-name")
+        self.assertEqual(files["Thumbs.db"]["flags"]["worktree"], "noise")
+        self.assertEqual(result["tracking"]["state"], "unset")
         self.assertEqual(result["jira_candidates"], {"branch": ["DEMO-123"], "history": ["OTHER-45"]})
         self.assertEqual(before, (self.root / ".git/index").read_bytes())
 
@@ -67,12 +78,12 @@ class GitInspection(unittest.TestCase):
         self.git("checkout", "topic/demo-123")
         self.commit("right")
         self.assertNotEqual(self.git("merge", "other", check=False), 0)
-        for result in self.inspect(1):
-            self.assertEqual(result["conflicts"], ["file.txt"])
+        result = self.inspect(1)
+        self.assertEqual(result["conflicts"], ["file.txt"])
         self.git("merge", "--abort")
         self.git("checkout", "--detach")
-        for result in self.inspect():
-            self.assertEqual(result["tracking"]["state"], "detached")
+        result = self.inspect()
+        self.assertEqual(result["tracking"]["state"], "detached")
 
     def test_cached_tracking_and_missing_ref(self):
         self.commit("base")
@@ -80,9 +91,65 @@ class GitInspection(unittest.TestCase):
         self.git("update-ref", "refs/remotes/origin/main", "HEAD")
         self.git("branch", "--set-upstream-to=origin/main")
         self.commit("next")
-        for result in self.inspect():
-            self.assertEqual(result["tracking"]["ahead"], 1)
-            self.assertEqual(result["tracking"]["target"], "refs/heads/main")
+        result = self.inspect()
+        self.assertEqual(result["tracking"]["ahead"], 1)
+        self.assertEqual(result["tracking"]["target"], "refs/heads/main")
         self.git("update-ref", "-d", "refs/remotes/origin/main")
-        for result in self.inspect():
-            self.assertEqual(result["tracking"]["state"], "missing")
+        result = self.inspect()
+        self.assertEqual(result["tracking"]["state"], "missing")
+
+    def test_jira_analysis_smart_recommendation(self):
+        self.git("branch", "-m", "dev")
+        self.commit("v1", "export.py", "AIME-18480 feat 新增数据导出")
+        self.commit("v1", "cache.py", "AIME-18492 fix 修复缓存失效")
+        self.commit("v2", "cache.py", "AIME-18492 perf 优化接口性能")
+        self.commit("v1", "query.py", "AIME-18505 feat 新增查询条件")
+        self.commit("v2", "query.py", "AIME-18505 fix 修复查询异常")
+
+        # High confidence: recent_related >= 2, 100% file overlap, no competing key
+        (self.root / "query.py").write_text("v3", encoding="utf-8")
+        analysis = self.inspect()["jira_analysis"]
+        self.assertTrue(analysis["likely_jira"])
+        self.assertEqual(analysis["review_key"], "AIME-18505")
+        self.assertEqual(analysis["ranked"][0]["key"], "AIME-18505")
+        self.assertEqual(analysis["ranked"][0]["overlap"], ["query.py"])
+        self.assertEqual(analysis["ranked"][0]["subjects"], [
+            "AIME-18505 fix 修复查询异常",
+            "AIME-18505 feat 新增查询条件",
+        ])
+
+        # Competing key also has recent_related >= 2 -> low confidence (review_key is None)
+        (self.root / "cache.py").write_text("v3", encoding="utf-8")
+        self.assertIsNone(self.inspect()["jira_analysis"]["review_key"])
+
+        # Explicit --path scopes back to query.py -> high confidence restored
+        scoped = self.inspect(0, "--path", "query.py")["jira_analysis"]
+        self.assertEqual(scoped["review_key"], "AIME-18505")
+        self.assertEqual(scoped["scope"], ["query.py"])
+
+        # Unknown --path fails cleanly
+        err = self.inspect(1, "--path", "missing.py")
+        self.assertIn("Inspection failed", err)
+
+        # Low overlap (< 50% of scope) -> low confidence
+        (self.root / "cache.py").write_text("v2", encoding="utf-8")
+        (self.root / "extra1.py").write_text("x", encoding="utf-8")
+        (self.root / "extra2.py").write_text("y", encoding="utf-8")
+        self.assertIsNone(self.inspect()["jira_analysis"]["review_key"])
+
+        # Branch key suppresses history review_key
+        self.git("checkout", "-b", "feat/AIME-99999")
+        self.assertIsNone(self.inspect(0, "--path", "query.py")["jira_analysis"]["review_key"])
+
+    def test_jira_analysis_format_detection_and_recent_adoption(self):
+        self.git("branch", "-m", "dev")
+        for i in range(5):
+            msg = "update docs for AIME-9999" if i == 4 else f":memo: normal commit {i}"
+            self.commit(f"v{i}", "readme.txt", msg)
+        # Middle-of-title mention does not trigger Jira format
+        self.assertFalse(self.inspect()["jira_analysis"]["likely_jira"])
+
+        # Repo recently adopts Jira format in last 4 of 5 commits
+        for i in range(4):
+            self.commit(f"j{i}", "app.py", f"AIME-100 fix step {i}")
+        self.assertTrue(self.inspect()["jira_analysis"]["likely_jira"])

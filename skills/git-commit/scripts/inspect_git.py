@@ -94,16 +94,115 @@ def tracking(branch, head):
     return dict(result, state="cached", ahead=ahead, behind=behind)
 
 
+KEY = re.compile(r"(?<![A-Za-z0-9])([A-Za-z][A-Za-z0-9_]*-\d+)(?![A-Za-z0-9]|\.\d)")
+PREFIX = re.compile(r"(?:(?:feat|fix|perf|refactor|revert|test|docs|ci|build|style|chore)"
+                    r"(?:\(|:\s*|\s+))?[\[【(]?", re.I)
+
+
+def issue_keys(text):
+    return list(dict.fromkeys(m.upper() for m in KEY.findall(text)
+                              if m.partition("-")[0].upper() not in
+                              {"V", "VERSION", "RELEASE", "UTF", "ISO", "CVE", "RFC"}))
+
+
+def recent_changes(head):
+    if not head:
+        return
+    # An empty NUL-delimited field starts each header. Paths can contain newlines.
+    raw = git("log", "--no-merges", "-20", "--no-color", "--no-show-signature",
+              "--format=%x00%H%x00%ae%x00%s", "--name-only", "--no-renames", "-z", head, "--")
+    fields = iter(raw.removesuffix(b"\0").split(b"\0")) if raw else iter(())
+    marker = next(fields, None)
+    while marker is not None:
+        oid, author, subject = next(fields, None), next(fields, None), next(fields, None)
+        if marker or not oid or author is None or subject is None:
+            raise ValueError("Unexpected git log format")
+        name = next(fields, None)
+        paths = set()
+        if name:
+            name = name.removeprefix(b"\n")
+        while name:
+            paths.add(os.fsdecode(name))
+            name = next(fields, None)
+        marker = name
+        yield oid.decode()[:12], author.lower(), subject.decode(errors="replace"), paths
+
+
+def jira_scope(files, selected):
+    if selected:
+        unknown = set(selected) - {f["path"] for f in files}
+        if unknown:
+            raise ValueError("Expected changed paths relative to the repository root")
+        return set(selected)
+    staged = {f["path"] for f in files if f["xy"][0] not in " ?"}
+    return staged or {f["path"] for f in files if not f["flags"]}
+
+
+def jira_analysis(branch, head, scope):
+    email = (os.environ.get("GIT_AUTHOR_EMAIL", "").encode() or
+             git("config", "--get", "user.email", optional=True).strip()).lower()
+    history, evidence = {}, {}
+    sample = matches = recent5_matches = 0
+    for sample, (oid, author, subject, paths) in enumerate(recent_changes(head), 1):
+        keys = issue_keys(subject)
+        history.update(dict.fromkeys(keys))
+        # A mention in the middle of a title does not establish the format.
+        first = KEY.search(subject)
+        if not first or first[1].upper() not in keys or not PREFIX.fullmatch(subject[:first.start()]):
+            continue
+        matches += 1
+        if sample <= 5:
+            recent5_matches += 1
+        if len(keys) != 1:
+            continue
+        key = keys[0]
+        entry = evidence.setdefault(key, {"key": key, "count": 0, "latest": sample,
+                                         "same_author": 0, "overlap": set(), "related": [],
+                                         "recent_related": 0, "latest_commit": oid, "subjects": []})
+        entry["count"] += 1
+        if len(entry["subjects"]) < 3:
+            entry["subjects"].append(subject)
+        if email and author == email:
+            entry["same_author"] += 1
+        overlap = paths & scope
+        if overlap:
+            entry["overlap"].update(overlap)
+            entry["related"].append(oid)
+            if sample <= 5:
+                entry["recent_related"] += 1
+
+    ranked = sorted(evidence.values(), key=lambda e: (
+        -len(e["overlap"]), -e["recent_related"], -len(e["related"]),
+        -e["same_author"], -e["count"], e["latest"]))
+    for entry in ranked:
+        entry["overlap"] = sorted(entry["overlap"])
+    # The agent must still verify the intent against the selected diff.
+    lead = None
+    if ranked and not issue_keys(branch):
+        top = ranked[0]
+        if (top["recent_related"] >= 2 and len(top["overlap"]) * 2 >= len(scope)
+                and not any(e["recent_related"] >= 2 for e in ranked[1:])):
+            lead = top["key"]
+    likely_jira = (sample >= 3 and matches * 10 >= sample * 7) or (sample >= 5 and recent5_matches >= 4)
+    return ({"branch": issue_keys(branch), "history": list(history)},
+            {"sample": sample, "matching_titles": matches,
+             "likely_jira": likely_jira,
+             "scope": sorted(scope), "ranked": ranked, "review_key": lead})
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", default=".")
+    parser.add_argument("--path", action="append", help="Changed repo-relative path for Jira ranking (repeatable)")
     args = parser.parse_args()
     os.chdir(args.root)
     os.chdir(os.fsdecode(git("rev-parse", "--show-toplevel").rstrip(b"\r\n")))
     branch = git("symbolic-ref", "--quiet", "HEAD", optional=True).decode().strip().removeprefix("refs/heads/")
     head = git("rev-parse", "--verify", "--quiet", "HEAD", optional=True).decode().strip()
     files = list(changes())
+    candidates, analysis = jira_analysis(branch, head, jira_scope(files, args.path))
     result = {"branch": branch, "head": head, "tracking": tracking(branch, head),
+              "jira_candidates": candidates, "jira_analysis": analysis,
               "files": files, "conflicts": [f["path"] for f in files if f.get("conflict")]}
     print(json.dumps(result, indent=2))
     return int(bool(result["conflicts"]))
