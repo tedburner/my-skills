@@ -1,0 +1,4 @@
+interface:
+  display_name: "文章精译工作流"
+  short_description: "定调初稿、四维审校与精稿校验，支持长文分块衔接、术语一致性检查及超长文按文件交付"
+  default_prompt: "使用 $article-translate 翻译这篇文章，按文体定调并执行三步精译与结构术语校验。"
