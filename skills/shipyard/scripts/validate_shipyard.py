@@ -26,7 +26,9 @@ def validate(root):
     if len(primary) != 1:
         return ["需要唯一状态文件 design.md 或 hld.md"], []
     main = primary.pop()
+    main_header = re.split(r"^#{2,3}\s+|^<a\s+id=", docs[main], maxsplit=1, flags=re.M)[0]
     table = dict(ROW.findall(docs[main]))
+    table.update(dict(ROW.findall(main_header)))
     phase, state = table.get("当前阶段"), table.get("项目状态")
     if phase not in PHASES or state not in STATES:
         errors.append("阶段或项目状态不符合枚举，旧归档先核对取代去向")
@@ -51,10 +53,12 @@ def validate(root):
         errors.append("阶段与模式不匹配")
     active, covered = set(), set()
     for name, text in docs.items():
-        entries = ROW.findall(text)
-        rows = dict(entries)
+        header_text = re.split(r"^#{2,3}\s+|^<a\s+id=", text, maxsplit=1, flags=re.M)[0]
+        header_entries = ROW.findall(header_text)
+        rows = dict(ROW.findall(text))
+        rows.update(dict(header_entries))
         for field in ("当前阶段", "项目状态", "项目阶段与状态", "设计进度", "验收进度"):
-            if sum(key == field for key, _ in entries) > 1:
+            if sum(key == field for key, _ in header_entries) > 1:
                 errors.append(f"{name}: 重复状态字段 {field}")
         ids = ANCHOR.findall(text)
         if len(set(ids)) != len(ids):
@@ -75,7 +79,7 @@ def validate(root):
         if name not in {"tasks", "design", "hld", "lld", "runbook"}:
             continue
         if name != main:
-            if {"当前阶段", "项目状态"}.intersection(rows):
+            if {"当前阶段", "项目状态"}.intersection(dict(header_entries)):
                 errors.append(f"{name}: 重复定义项目状态")
             if main + ".md" not in LINK.findall(rows.get("项目阶段与状态", "")):
                 errors.append(f"{name}: 状态表未引用 {main}.md")
@@ -123,7 +127,7 @@ def validate(root):
             if not re.search(r"验收阶段[：:]\s*" + EXTERNAL, body):
                 local += 1
                 local_done += complete
-            record = body.partition("**验证记录**")[2].strip()
+            record = re.sub(r"^[\s:：]+", "", body.partition("**验证记录**")[2])
             if complete and (not record or record.startswith(("待执行", "待验证", "未验证", "<"))):
                 errors.append(f"{key}: 已勾选但缺少验证记录")
         if archived:

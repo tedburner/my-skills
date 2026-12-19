@@ -175,8 +175,13 @@ def plan_uploads(args, name, profile):
             raise ValueError(f"Select the actual file instead of a symlink: {path}")
         path = path.resolve()
         with path.open("rb") as stream:
-            checksum, sensitive = fingerprint(stream)
-        sensitive = sensitive or bool(PRIVATE_FILE.search(path.name))
+            checksum, sensitive_content = fingerprint(stream)
+        sensitive_reasons = []
+        if PRIVATE_FILE.search(path.name):
+            sensitive_reasons.append("filename")
+        if sensitive_content:
+            sensitive_reasons.append("content")
+        sensitive = bool(sensitive_reasons)
         if args.key is None:
             suffix = hashlib.sha256(f"{args.batch_id}:{len(uploads)}:{checksum}".encode()).hexdigest()[:32]
             key = f"{suffix}/{path.name}"
@@ -190,6 +195,8 @@ def plan_uploads(args, name, profile):
             raise ValueError("Use an object key without a trailing slash")
         item.update(file=str(path), sha256=checksum, sensitive=sensitive,
                     explicit_key=args.key is not None, batch_id=args.batch_id)
+        if sensitive_reasons:
+            item["sensitive_reasons"] = sensitive_reasons
         if "url" in item:
             label = re.sub(r"([\\\[\]<>`*_~&])", r"\\\1", " ".join(path.name.splitlines()))
             image = (mimetypes.guess_type(path.name)[0] or "").startswith("image/")

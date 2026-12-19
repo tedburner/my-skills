@@ -37,6 +37,8 @@ def check_skill(folder):
         yield "invalid description"
     if len(raw.splitlines()) > 300:
         print(f"[WARN] {entry}: over 300 lines")
+    if len(raw.encode("utf-8")) > 10240:
+        print(f"[WARN] {entry}: over 10 KB ({len(raw.encode('utf-8'))} bytes)")
     metadata = folder / "agents/openai.yaml"
     ui = metadata.read_text(encoding="utf-8") if metadata.is_file() else ""
     values = {k: json.loads(v) for k, v in re.findall(r"^  (\w+): (\".*\")$", ui, re.M)}
@@ -44,10 +46,13 @@ def check_skill(folder):
             or not 25 <= len(values.get("short_description", "")) <= 64
             or not re.search(r"\$" + re.escape(folder.name) + r"(?![\w-])", values.get("default_prompt", ""))):
         yield "invalid interface metadata"
+    hardcoded_script = re.compile(rf"\bskills/{re.escape(folder.name)}/scripts/")
     for doc in [entry, *(folder / "references").glob("*.md")]:
         text = doc.read_text(encoding="utf-8")
         if SHELL_ONLY.search(text):
             yield f"{doc.name}: nonportable shell example"
+        if hardcoded_script.search(text):
+            yield f"{doc.name}: hardcoded repo script path (use <skill-dir>/scripts/...)"
         for resource in set(RESOURCE.findall(text)):
             if not (folder / resource).is_file():
                 yield f"{doc.name}: missing {resource}"

@@ -153,3 +153,22 @@ class GitInspection(unittest.TestCase):
         for i in range(4):
             self.commit(f"j{i}", "app.py", f"AIME-100 fix step {i}")
         self.assertTrue(self.inspect()["jira_analysis"]["likely_jira"])
+
+    def test_secret_noise_reduction_and_author_gate(self):
+        self.git("branch", "-m", "dev")
+        # Commits by another author should not trigger high-confidence review_key for current user
+        other_env = dict(self.env, GIT_AUTHOR_EMAIL="other@example.invalid", GIT_COMMITTER_EMAIL="other@example.invalid")
+        for idx, msg in enumerate(("AIME-200 feat init", "AIME-200 fix patch")):
+            (self.root / "shared.py").write_text(f"v{idx}", encoding="utf-8")
+            self.git("add", "shared.py")
+            subprocess.run(["git", "commit", "-m", msg], cwd=self.root, capture_output=True, check=True, env=other_env)
+
+        (self.root / "shared.py").write_text(
+            'token := req.Token\npassword = ""\nsecret: cfg.Secret\n', encoding="utf-8"
+        )
+        (self.root / "env_leak.txt").write_text("API_KEY=real_secret_value_123\n", encoding="utf-8")
+        result = self.inspect()
+        files = {f["path"]: f for f in result["files"]}
+        self.assertEqual(files["shared.py"]["flags"], {})
+        self.assertEqual(files["env_leak.txt"]["flags"]["worktree"], "possible-secret")
+        self.assertIsNone(result["jira_analysis"]["review_key"])

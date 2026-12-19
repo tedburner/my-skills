@@ -22,12 +22,12 @@ description: 面向文章与长文的高质量三步式精译工作流（定调�
 ### 步骤 1 — 判定长度与交付模式
 
 - 原文明显很短（≤ 10 段且明显不足 1500 词 / 2000 字）→ 走 **标准/短文内联路径**，直接进步骤 2。
-- 否则，将原文保存后运行跨平台统计脚本（按环境将 `python` 替换为 `python3`）：
+- 否则，若原文为粘贴文本，先写入独立临时目录（如 `<work_dir>/source.md`，避免污染用户当前目录），再运行[跨平台辅助脚本](scripts/translate_helper.py)（替换 `<skill-dir>`，按环境将 `python` 替换为 `python3`）：
   ```text
-  python skills/article-translate/scripts/translate_helper.py stats "<source_file>"
+  python "<skill-dir>/scripts/translate_helper.py" stats "<source_file>"
   ```
 - 按脚本返回的 `route` 与 `delivery` 分流：
-  - `route = short`（≤ 3 句、无标题/代码块/Frontmatter）：**短文快速路径**，步骤 3–6 全在思考中完成，不读 references、不写临时文件。
+  - `route = short`（≤ 3 句、≤ 120 英文词且 ≤ 200 中文字、无标题/代码块/Frontmatter）：**短文快速路径**，步骤 3–6 全在思考中完成，不读 references、不写临时文件。
   - `route = standard`（≤ 2000 英文词 且 ≤ 3000 中文字）：直接进步骤 2。
   - `route = chunked`（> 2000 英文词 或 > 3000 中文字）：**强制走第 2 节「分支 A — 长文分块」**，不得跳过。
   - `delivery = file`（> 3500 英文词 或 > 5000 中文字，或用户指定了输出路径）：交付时写入目标文件，不在聊天框硬贴全文（用户明确要求全文内联除外）。
@@ -40,17 +40,13 @@ description: 面向文章与长文的高质量三步式精译工作流（定调�
 
 ### 步骤 3 — 参数定调与初稿（私有）
 
-确定五个参数（未显式指定时按原文体裁自动推断，不阻断提问）：
+确定五个参数（未显式指定时按原文体裁自动推断，不阻断提问；各枚举细则见 [references/style-and-locale.md](references/style-and-locale.md)）：
 - `source_lang` / `target_lang`（未指定：原文非对话语言则译为对话语言，否则译为英文）。
 - `country`（地区风格，仅在用户明确或强烈暗示时设置，如 `Taiwan`、`Hong Kong`、`UK`）。
-- `style`（文体与语气）：
-  - `technical`（默认）：技术博客、文档、教程 — 准确克制，专有名词默认保留原文，段落严格 1:1 对应。
-  - `academic`：论文、白皮书、研究报告 — 客观严谨，术语统一，段落严格 1:1 对应。
-  - `editorial`：专栏、深度特稿、Newsletter、公众号文章 — 兼顾信息完整与目标语阅读节奏，允许拆解长从句，保留章节与论述顺序。
-  - `marketing`：产品文案、发布公告 — 贴合目标语传播习惯与语气张力。
-- `audience`（目标受众，独立于 `style`）：`technical`（开发者，不解释常见技术词）、`general`（大众读者，必要处可加克制译者注 `（**简短解释**）`）、`academic`（研究者）、`business`（商业读者）。
+- `style`（文体）：`technical`（默认，技术/文档，段落 1:1）、`academic`（论文/报告，段落 1:1）、`editorial`（专栏/特稿，可拆长句）、`marketing`（传播文案）。
+- `audience`（受众，独立于 `style`）：`technical`（开发者）、`general`（大众读者，必要处加克制译者注）、`academic`（研究者）、`business`（商业读者）。
 
-写出忠实完整的直译 `translation_1`（私有）：无漏译、保留 Markdown/代码块/占位符/URL。
+写出忠实完整的直译 `translation_1`（私有）：无漏译、保留 Markdown/代码块/占位符/URL/配图。
 
 ### 步骤 4 — 四维专家反思（私有）
 
@@ -80,7 +76,7 @@ description: 面向文章与长文的高质量三步式精译工作流（定调�
 - **A1 术语表与难点分析** `glossary.md`：记录 `style`、`audience`、`country`、反复出现的术语映射（每行 `原文 → 译名`，可附 `| 禁用: 误译1, 误译2`），以及全篇需统一的**隐喻/习语译法**与**背景理解难点**。
 - **A2 确定性切块**：用脚本在标题、段落、表格与代码块边界切分（自动分离可选的 YAML Frontmatter 到 `frontmatter.md`，永不拆断代码块或孤立标题，并自动初始化安全清理标记与 `chunks.md`）：
   ```text
-  python skills/article-translate/scripts/translate_helper.py split "<source_file>" "<work_dir>"
+  python "<skill-dir>/scripts/translate_helper.py" split "<source_file>" "<work_dir>"
   ```
 - **A3 逐块精译（含跨块语境衔接）**：
   - 若存在 `frontmatter.md`，按第 4 节规则译出 `frontmatter.t2.md`。
@@ -88,17 +84,17 @@ description: 面向文章与长文的高质量三步式精译工作流（定调�
   - 每块在思考内出初稿，写出 `chunk-NN.reflection.md`（四维反思要点，不复制整段初稿）与 `chunk-NN.t2.md`（精稿），逐块推进。
 - **A4 确定性拼接**（自动按数字序拼接并在开头合入 `frontmatter.t2.md`）：
   ```text
-  python skills/article-translate/scripts/translate_helper.py merge "<work_dir>" "<output_file>"
+  python "<skill-dir>/scripts/translate_helper.py" merge "<work_dir>" "<output_file>"
   ```
 - **A5 确定性校验**：
   ```text
-  python skills/article-translate/scripts/translate_helper.py verify "<source_file>" "<output_file>" --glossary "<work_dir>/glossary.md"
+  python "<skill-dir>/scripts/translate_helper.py" verify "<source_file>" "<output_file>" --glossary "<work_dir>/glossary.md"
   ```
-  `technical` / `academic` 文体可追加 `--strict-paragraphs`。若报错（标题数、代码块数、占位符、URL 或术语不一致），仅修正对应块的 `chunk-NN.t2.md`，重新执行 `merge` 与 `verify` 直到通过。
+  `technical` / `academic` 文体可追加 `--strict-paragraphs`。若报错（标题数、代码块数、配图数、Frontmatter、占位符、URL 次数或术语不一致），仅修正对应块的 `chunk-NN.t2.md`，重新执行 `merge` 与 `verify` 直到通过。
 - **A6 清理与交付**：
   - 交付前清理临时草稿目录（用户明确要求保留草稿时跳过）：
     ```text
-    python skills/article-translate/scripts/translate_helper.py cleanup "<work_dir>"
+    python "<skill-dir>/scripts/translate_helper.py" cleanup "<work_dir>"
     ```
   - 按步骤 1 判定的 `delivery` 模式交付（`inline` 输出全文，`file` 输出文件链接、校验摘要与可选配图本地化提示）。
 - **断点续做**：若中途中断，检查 `<work_dir>` 已有文件，从第一个缺失的 `chunk-NN.t2.md` 继续，不重复翻译已完成块。

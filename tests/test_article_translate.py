@@ -222,6 +222,48 @@ class ArticleTranslateHelperTests(unittest.TestCase):
             self.assertTrue(verify_data["ok"])
             self.assertEqual(verify_data["images"], ["![architecture diagram](images/arch.png)"])
 
+    def test_verify_url_counts_images_frontmatter_and_substring_glossary(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            src = base / "src.md"
+            dst_ok = base / "dst_ok.md"
+            dst_bad = base / "dst_bad.md"
+            glossary = base / "glossary.md"
+
+            src.write_text(
+                "---\ntitle: Demo\n---\n\n"
+                "# Title\n\n"
+                "Read [a](https://example.com/x) and https://example.com/x about Agent.\n\n"
+                "![pic](img/a.png)\n",
+                encoding="utf-8",
+            )
+            # Forbidden term "智能" is a substring of target term "智能体".
+            glossary.write_text("- Agent → 智能体 | 禁用: 智能\n", encoding="utf-8")
+
+            dst_ok.write_text(
+                "---\nsourceTitle: Demo\ntitle: 示例\n---\n\n"
+                "# 标题\n\n"
+                "阅读 [a](https://example.com/x) 和 https://example.com/x 了解智能体。\n\n"
+                "![图](img/a.png)\n",
+                encoding="utf-8",
+            )
+            res_ok = run_helper("verify", str(src), str(dst_ok), "--glossary", str(glossary))
+            self.assertEqual(res_ok.returncode, 0, res_ok.stdout)
+
+            # Missing frontmatter, dropped second URL occurrence, dropped image, standalone forbidden term.
+            dst_bad.write_text(
+                "# 标题\n\n"
+                "阅读 [a](https://example.com/x) 了解智能体与普通智能。\n",
+                encoding="utf-8",
+            )
+            res_bad = run_helper("verify", str(src), str(dst_bad), "--glossary", str(glossary))
+            self.assertNotEqual(res_bad.returncode, 0)
+            joined = "\n".join(json.loads(res_bad.stdout)["errors"])
+            self.assertIn("YAML frontmatter missing", joined)
+            self.assertIn("Image count mismatch", joined)
+            self.assertIn("URL missing or reduced", joined)
+            self.assertIn("Forbidden glossary variant", joined)
+
 
 if __name__ == "__main__":
     unittest.main()

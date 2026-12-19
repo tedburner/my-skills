@@ -11,8 +11,10 @@ import sys
 LIMIT = 2 * 1024 * 1024
 PRIVATE = re.compile(r"(^|/)(\.env(?:\..*)?|.*(?:credential|service-account).*|id_rsa|id_ed25519|.*\.(?:pem|key|p12|pfx))$", re.I)
 SECRET = re.compile(
-    rb"""(?:password|passwd|secret|api[_-]?key|token|authorization|access[_-]?key(?:_id)?)["']?\s*[:=]\s*["']?\S"""
-    rb"|://[^\s/:]+:[^\s/@]+@|-----BEGIN [^-\n]*PRIVATE KEY-----|Bearer\s+\S+", re.I)
+    rb"""(?:password|passwd|secret|api[_-]?key|token|authorization|access[_-]?key(?:_id)?)["']?\s*[:=]\s*["'][^"'\s]{4,}["']"""
+    rb"|^[ \t]*[A-Z0-9_]*(?:PASSWORD|PASSWD|SECRET|API_KEY|TOKEN|ACCESS_KEY[A-Z0-9_]*)[ \t]*=[ \t]*[^\s#\"']{6,}"
+    rb"|\b(?:AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{20,}|sk-[A-Za-z0-9_-]{16,})\b"
+    rb"|://[^\s/:]+:[^\s/@]+@|-----BEGIN [^-\n]*PRIVATE KEY-----|Bearer\s+[A-Za-z0-9._~+/=-]{4,}", re.I | re.M)
 NOISE = {".DS_Store", ".idea", ".vscode", "__pycache__", "Thumbs.db", ".zcode"}
 
 
@@ -180,7 +182,8 @@ def jira_analysis(branch, head, scope):
     lead = None
     if ranked and not issue_keys(branch):
         top = ranked[0]
-        if (top["recent_related"] >= 2 and len(top["overlap"]) * 2 >= len(scope)
+        author_ok = (not email) or top["same_author"] > 0
+        if (author_ok and top["recent_related"] >= 2 and len(top["overlap"]) * 2 >= len(scope)
                 and not any(e["recent_related"] >= 2 for e in ranked[1:])):
             lead = top["key"]
     likely_jira = (sample >= 3 and matches * 10 >= sample * 7) or (sample >= 5 and recent5_matches >= 4)

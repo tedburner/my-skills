@@ -48,7 +48,7 @@ description: 依据代码或方案绘制、更新项目分层、调用链及双�
    - **组件/包逻辑型**（Maven/Gradle 多模块 / `provider-core-common` / 分词索引 SDK）
    - **双流程/状态机型**（单服务内同步检索链路 + 异步/Agent 状态机双主线并存）
    - **架构/方案对比型（A vs B）**（两套框架、竞品或重构前后方案并列对比：顶层公共入口 → 左右双容器「左调用栈 + 右侧特点栏」→ 底部核心差异维度卡片）
-2. **选择视觉主题**（详见 [`references/drawio-svg-spec.md`](references/drawio-svg-spec.md) 第五节）：
+2. **选择视觉主题**（详见 [`references/drawio-svg-spec.md`](references/drawio-svg-spec.md)「双视觉主题配置细则」）：
    - **工程标准风（默认）**：规整圆角框、直角正交线（`rounded=0`）、克制企业配色，适合研发设计文档与 Confluence 归档。
    - **手绘科普风（Sketch / Excalidraw 风格，按需启用）**：当用户提及“手绘风 / Excalidraw 风 / 白板风 / 技术科普 / 推文配图 / 参考手绘图风格”，或在做 `A vs B` 方案对比信息图且希望视觉生动时启用——采用纸感暖白底、马卡龙柔和色块、马克笔高亮标题色带、圆角正交分叉线（`rounded=1`）、draw.io 原生 `sketch=1` 手绘描边以及节点内嵌代码胶囊（如 `delegate_task()`）。
 3. **高信噪比提炼原则**：

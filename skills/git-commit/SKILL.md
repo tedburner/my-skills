@@ -58,7 +58,7 @@ git diff --stat
 初始提交请求、默认选项、超时及沉默均不能替代四选一。在用户选择提交前不得 add、commit 或 push。
 
 - 写入前复查 HEAD、范围和实际内容。仅提交暂存区时跳过 add。其余按确认清单用 `git --literal-pathspecs add -- "path"`，重命名要包含旧路径。再次核对暂存差异，出现变化或新风险时暂停并重新确认。
-- 用独立参数传入 message，避免 shell 展开。多行用多个 `-m`。hook 失败时报告脱敏错误并停止，不用 `--no-verify`。成功后报告 hash、分支与说明。
+- 用独立参数传入 message，避免 shell 展开；正文含反引号、`$` 或紧凑编号列表时，优先用单引号（bash/zsh）或临时文件 `git commit -F <msg-file>`（提交后清理）。普通多段可用多个 `-m`。hook 失败时报告脱敏错误并停止，不用 `--no-verify`。成功后报告 hash、分支与说明。
 
 ```text
 git commit -m ":bug: 修复导出文件名乱码" -m "1. 统一下载响应中的文件名编码"

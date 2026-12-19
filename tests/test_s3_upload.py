@@ -54,7 +54,14 @@ class Upload(unittest.TestCase):
 
     def test_sensitive_and_overwrite(self):
         self.file.write_bytes(b'{"token":"FAKE"}')
-        self.assertTrue(json.loads(self.invoke("--dry-run", self.file)[0])["sensitive"])
+        preview = json.loads(self.invoke("--dry-run", self.file)[0])
+        self.assertTrue(preview["sensitive"])
+        self.assertEqual(preview["sensitive_reasons"], ["content"])
+        env_file = self.file.with_name(".env")
+        env_file.write_bytes(b"PLAIN=1")
+        env_preview = json.loads(self.invoke("--dry-run", env_file)[0])
+        self.assertTrue(env_preview["sensitive"])
+        self.assertEqual(env_preview["sensitive_reasons"], ["filename"])
         self.invoke(self.file, expected=2)
         self.sdk.client.assert_not_called()
         self.file.write_bytes(b"clean")

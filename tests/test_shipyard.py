@@ -66,8 +66,12 @@ class Shipyard(unittest.TestCase):
     def test_blockers(self):
         for invalid in [TASKS.replace("1 / 2", "0 / 2"), TASKS.replace("design-1", "design-3"),
                         TASKS.replace("2026-12-12 单测通过。", "待执行。"),
+                        TASKS.replace("**验证记录**\n\n2026-12-12 单测通过。", "**验证记录**：待执行"),
                         TASKS.replace("task-t-2a", "task-t-1"), TASKS.replace("T-2a", "T-1")]:
             self.check(1, design=DESIGN, tasks=invalid)
+        # Business table in body mentioning 当前阶段 should not trigger duplicate status error
+        design_with_body_table = DESIGN + "\n## A. 状态流转\n\n| 当前阶段 | 说明 |\n| --- | --- |\n| 初始 | 正常 |\n"
+        self.check(0, design=design_with_body_table, tasks=TASKS)
         self.check(1, design=DESIGN)
         self.check(1, design=DESIGN, hld=DESIGN)
         self.check(1, design=DESIGN.replace("进行中", "随意"), tasks=TASKS)

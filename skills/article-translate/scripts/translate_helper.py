@@ -101,10 +101,9 @@ def parse_markdown_structure(text: str) -> dict:
     urls = Counter()
     for url in MD_LINK_URL_RE.findall(prose_no_inline_code):
         urls[url.rstrip(".,;:")] += 1
-    for url in BARE_URL_RE.findall(prose_no_inline_code):
-        cleaned = url.rstrip(".,;:")
-        if cleaned not in urls:
-            urls[cleaned] += 1
+    prose_without_md_links = MD_LINK_URL_RE.sub("]()", prose_no_inline_code)
+    for url in BARE_URL_RE.findall(prose_without_md_links):
+        urls[url.rstrip(".,;:")] += 1
 
     images = MD_IMAGE_RE.findall(prose_no_inline_code) + WIKI_IMAGE_RE.findall(prose_no_inline_code)
 
@@ -310,6 +309,8 @@ def verify_translation(
     glossary_entries: list[dict] | None = None,
     strict_paragraphs: bool = False,
 ) -> dict:
+    src_fm, _ = split_frontmatter(source_text)
+    dst_fm, _ = split_frontmatter(translated_text)
     src = parse_markdown_structure(source_text)
     dst = parse_markdown_structure(translated_text)
     errors: list[str] = []
@@ -317,6 +318,9 @@ def verify_translation(
 
     if not translated_text.strip():
         errors.append("Translated output is empty.")
+
+    if src_fm and not dst_fm:
+        errors.append("YAML frontmatter missing in translation.")
 
     if src["headings"] != dst["headings"]:
         errors.append(
@@ -334,6 +338,11 @@ def verify_translation(
             f"Code block language tags differ: source={src['code_langs']}, translated={dst['code_langs']}."
         )
 
+    if len(src["images"]) != len(dst["images"]):
+        errors.append(
+            f"Image count mismatch: source={len(src['images'])}, translated={len(dst['images'])}."
+        )
+
     for placeholder, count in src["placeholders"].items():
         if dst["placeholders"].get(placeholder, 0) < count:
             errors.append(
@@ -341,9 +350,12 @@ def verify_translation(
                 f"translated={dst['placeholders'].get(placeholder, 0)})."
             )
 
-    for url in src["urls"]:
-        if url not in translated_text:
-            errors.append(f"URL missing or altered in translation: {url}")
+    for url, count in src["urls"].items():
+        dst_count = dst["urls"].get(url, 0)
+        if dst_count < count:
+            errors.append(
+                f"URL missing or reduced in translation: {url} (source={count}, translated={dst_count})."
+            )
 
     src_p = src["paragraph_count"]
     dst_p = dst["paragraph_count"]
@@ -367,7 +379,10 @@ def verify_translation(
                         f"Glossary term missing: '{src_term}' expected '{dst_term}' in translation."
                     )
             for bad in entry["forbidden"]:
-                if term_present(bad, dst["prose_text"]):
+                check_text = dst["prose_text"]
+                if bad != dst_term and bad in dst_term:
+                    check_text = check_text.replace(dst_term, "")
+                if term_present(bad, check_text):
                     errors.append(
                         f"Forbidden glossary variant found: '{bad}' (expected '{dst_term}' for '{src_term}')."
                     )
