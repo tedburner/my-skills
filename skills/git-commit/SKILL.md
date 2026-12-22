@@ -18,13 +18,11 @@ description: 生成或润色 Git 提交说明，按确认范围提交或推送�
 在目标仓库运行本技能的 [只读检查](scripts/inspect_git.py)，替换路径占位符。脚本只读取本地状态，上游数据可能过期。
 
 ```text
-python "<skill-dir>/scripts/inspect_git.py" --root .
-git diff --cached --stat
-git diff --stat
+python "<skill-dir>/scripts/inspect_git.py" --root . --with-diff
 ```
 
-- 输出含分支、HEAD、tracking、Jira 分析（`jira_candidates`、`jira_analysis`）、文件列表及冲突。`xy` 两列依次表示暂存区、工作区，`??` 是未跟踪文件。存在冲突或检查失败时暂停写操作。没有改动时仅在包含推送意图时继续推送检查。若用户指定了子集路径，可重复传 `--path <repo-relative-path>` 让 Jira 重合度按目标范围计算。
-- 无 Python 时用 `git status --porcelain=v1 -uall`、`git ls-files -u`、`git branch --show-current` 和 `git log --no-merges -20 --oneline` 人工核对，初始仓库允许无历史。仍须执行下述检查。
+- 输出含分支、HEAD、tracking、仓库规范文件（`repo_guides`）、Jira 与风格分析（`jira_candidates`、`jira_analysis`、`detected_style`）、文件列表、冲突以及自动跳过 lockfile/大文件/敏感文件的精简 diff 摘要（`diff_summary`）。`xy` 两列依次表示暂存区、工作区，`??` 是未跟踪文件。存在冲突或检查失败时暂停写操作。没有改动时仅在包含推送意图时继续推送检查。若用户指定了子集路径，可重复传 `--path <repo-relative-path>` 让范围与 Jira 重合度按目标路径计算；仅对被截断或需要细看的关键文件再按需补跑单文件 `git diff`。
+- **无 Python / 脚本不可用兜底**：用 `git status --porcelain=v1 -uall`、`git ls-files -u`、`git branch --show-current`、`git log --no-merges -20 --oneline`、`git diff --cached --stat` 与 `git diff --stat` 人工核对，初始仓库允许无历史。仍须执行下述检查并说明未运行脚本。
 - 优先采用用户指定范围。未指定且已有暂存时仅提交暂存内容，包括部分暂存的文件。无暂存时列出拟选文件，默认排除临时产物。范围外已有暂存内容时不得混入或擅自取消暂存，先说明并解决范围冲突。
 - 对拟提交版本分别检查 `git diff --cached`、`git diff` 和未跟踪文件正文。大文件、生成物只提取关键变化。脚本标记的二进制、大文件、特殊文件和读取失败项需要单独核实，无法核实则排除或暂停。
 - 检查凭据文件、私钥、密码、令牌及带密码的连接串。脚本仅做启发式筛查。发现风险先暂停，只报路径和风险类别，建议移除，未明确确认不得继续。对话和错误信息中均隐藏敏感值。
@@ -66,8 +64,11 @@ git commit -m ":bug: 修复导出文件名乱码" -m "1. 统一下载响应中�
 
 ## 推送检查
 
-1. 核对当前分支及目标。跟踪分支以 `tracking.remote` 和 `tracking.target` 为准，命令中的 `<branch>` 代表目标去掉 `refs/heads/` 后的名称。分离 HEAD、无提交、上游解析失败、已配置但丢失时暂停，不自动改投 origin。只有确实未配置时才考虑已明确的远端（默认 origin）同名分支。多远端目标不明先确认。
-2. 用 `git ls-remote --heads <remote> refs/heads/<branch>` 确认目标存在性，区分查询失败与空结果。已跟踪目标消失时暂停。目标存在则 `git fetch <remote> refs/heads/<branch>` 后用 `git rev-list --left-right --count FETCH_HEAD...HEAD` 比较；使用上游简写时始终引用 `"@{u}"`。
-3. 左侧大于零表示远端领先或分歧，暂停并建议先同步。双零无需推送。仅本地领先时检查 `FETCH_HEAD..HEAD` 的提交摘要和敏感改动。首次建分支检查即将发布的历史。查询或扫描失败即停。
-4. 纯推送须展示目标与待推送提交并获明确确认。已选「提交并推送」且目标与范围不变时无需重复确认。额外历史或目标变化须重新展示并确认。
-5. 复核 HEAD 后执行 `git push <remote> HEAD:refs/heads/<branch>`。首次建立跟踪时加 `-u`。不强推，不自动合并或变基。分别报告本地提交与推送结果。
+1. 优先运行只读预检脚本一次收口远端核对、拉取比较与未推送提交的敏感信息筛查（未配置上游且多远端时可传 `--remote <name>`）：
+   ```text
+   python "<skill-dir>/scripts/inspect_git.py" --root . --push-check
+   ```
+   根据返回的 `ready`、`reason`、`remote`、`target`、`ahead`/`behind`、`commits` 与 `secret_risks` 判定是否可推送：分离 HEAD、无提交、上游解析失败、已跟踪目标消失、远端领先/分歧（`behind > 0`）、无需推送（`ahead == 0`）或命中敏感风险时均暂停。
+2. **无 Python / 脚本不可用兜底**：按原生命令核对 `tracking.remote` / `tracking.target` → `git ls-remote --heads <remote> refs/heads/<branch>` → `git fetch <remote> refs/heads/<branch>` → `git rev-list --left-right --count FETCH_HEAD...HEAD`（使用上游简写时始终加引号 `"@{u}"`）→ 检查 `FETCH_HEAD..HEAD` 提交摘要与敏感改动。
+3. 纯推送须展示目标与待推送提交并获明确确认。已选「提交并推送」且目标与范围不变时无需重复确认。额外历史或目标变化须重新展示并确认。
+4. 复核 HEAD 后执行 `git push <remote> HEAD:refs/heads/<branch>`。首次建立跟踪（`first_push: true`）时加 `-u`。不强推，不自动合并或变基。分别报告本地提交与推送结果。

@@ -10,7 +10,7 @@ description: >
 
 先识别用户要新建设计、补充已有方案、继续实施还是归档。按指定范围推进，仅要方案或评审时停在该阶段。汇报只含进度、待决事项和下一步。
 
-- **恢复或补充**时先定位指定目录并读 [恢复与变更规则](references/maintenance.md)。核对状态、授权依据、任务勾选与工作区，再继续当前阶段。已有文件不全时按阶段判断，勿预建后续文件。
+- **恢复或补充**时优先运行 `python "<skill-dir>/scripts/validate_shipyard.py" "docs/shipyard/<项目名>" --status`（或传入 `docs/shipyard` 列出全部项目）直接获取紧凑状态、未决设计点与下一待办任务，避免通读全量历史文档；再按需读 [恢复与变更规则](references/maintenance.md) 对应章节并核对工作区后继续。已有文件不全时按阶段判断，勿预建后续文件。
 - **归档**时记录取代去向或废弃原因，冻结计数。已归档则只报告去向，不自动恢复开发。
 
 ## 模式与产物
@@ -84,10 +84,12 @@ description: >
 
 ## 落盘与恢复校验
 
-每次更新后及恢复前运行 [只读校验](scripts/validate_shipyard.py)，替换示例路径。
+每次更新后及恢复前运行 [校验与同步脚本](scripts/validate_shipyard.py)，替换示例路径：
 
 ```text
-python "<skill-dir>/scripts/validate_shipyard.py" "docs/shipyard/<项目名>"
+python "<skill-dir>/scripts/validate_shipyard.py" "docs/shipyard/<项目名>" --status   # 跨会话恢复只读摘要
+python "<skill-dir>/scripts/validate_shipyard.py" "docs/shipyard/<项目名>" --sync     # 自动重算进度表与补齐缺失锚点（不改动已归档目录）
+python "<skill-dir>/scripts/validate_shipyard.py" "docs/shipyard/<项目名>"            # 完整只读校验
 ```
 
-核对状态、锚点、相对链接、有效计数、设计覆盖与验证记录。按报告修复本次范围内的错误并复检；历史格式差异和未验证前提单列说明。人工核实外部依赖已解耦、关键决策有依据、测试确实运行。无 Python 时按同一清单人工核对并说明。
+核对状态、锚点、相对链接、有效计数、设计覆盖与验证记录。按报告修复本次范围内的错误并复检；历史格式差异和未验证前提单列说明。人工核实外部依赖已解耦、关键决策有依据、测试确实运行。**无 Python / 脚本不可用兜底**：按同一清单人工核对状态表、锚点与有效计数，并在汇报中说明未运行脚本。

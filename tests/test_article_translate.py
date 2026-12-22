@@ -264,6 +264,49 @@ class ArticleTranslateHelperTests(unittest.TestCase):
             self.assertIn("URL missing or reduced", joined)
             self.assertIn("Forbidden glossary variant", joined)
 
+    def test_next_chunk_minimal_context_glossary_and_completion(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            work_dir = Path(tmp) / "work"
+            work_dir.mkdir()
+            (work_dir / "frontmatter.md").write_text("---\ntitle: Demo\n---\n", encoding="utf-8")
+            (work_dir / "glossary.md").write_text(
+                "- Agentic Workflow → 智能体工作流\n- Quantum Computing → 量子计算\n",
+                encoding="utf-8",
+            )
+            (work_dir / "chunk-01.src.md").write_text(
+                "Sentence one. Sentence two. Sentence three. Sentence four.", encoding="utf-8"
+            )
+            (work_dir / "chunk-01.t2.md").write_text(
+                "第一句。第二句。第三句。第四句。", encoding="utf-8"
+            )
+            (work_dir / "chunk-02.src.md").write_text(
+                "This section explains Agentic Workflow in practice.", encoding="utf-8"
+            )
+
+            res = run_helper("next", str(work_dir), "--context-sentences", "2")
+            self.assertEqual(res.returncode, 0, res.stderr)
+            data = json.loads(res.stdout)
+            self.assertFalse(data["completed"])
+            self.assertTrue(data["pending_frontmatter"])
+            self.assertEqual((data["done"], data["total"], data["index"]), (1, 2, 2))
+            self.assertEqual(data["src_file"], "chunk-02.src.md")
+            self.assertEqual(data["t2_file"], "chunk-02.t2.md")
+            self.assertNotIn("Sentence one.", data["prev_context"]["source_tail"])
+            self.assertIn("Sentence four.", data["prev_context"]["source_tail"])
+            self.assertIn("第四句。", data["prev_context"]["translated_tail"])
+            # Only matched glossary term is returned, not unrelated Quantum Computing
+            self.assertEqual([g["source"] for g in data["matched_glossary"]], ["Agentic Workflow"])
+
+            # Complete chunk-02 and frontmatter -> completed == True
+            (work_dir / "chunk-02.t2.md").write_text("本节介绍智能体工作流的实践。", encoding="utf-8")
+            (work_dir / "frontmatter.t2.md").write_text("---\nsourceTitle: Demo\n---\n", encoding="utf-8")
+            done_res = run_helper("next", str(work_dir))
+            self.assertEqual(done_res.returncode, 0, done_res.stderr)
+            done_data = json.loads(done_res.stdout)
+            self.assertTrue(done_data["completed"])
+            self.assertFalse(done_data["pending_frontmatter"])
+            self.assertEqual(done_data["remaining"], 0)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -5,6 +5,7 @@ Subcommands:
   init    Initialize a temporary translation working directory with a safety marker.
   stats   Compute word/CJK counts, Markdown structure stats, route and delivery mode.
   split   Split a Markdown article at safe block boundaries into chunk-NN.src.md files.
+  next    Return the next untranslated chunk with minimal previous context and matched glossary.
   merge   Concatenate optional frontmatter and chunk-NN.t2.md files in numeric order.
   verify  Validate headings, code blocks, placeholders, URLs, paragraphs, and glossary.
   cleanup Safely remove a verified temporary translation working directory.
@@ -35,6 +36,7 @@ BARE_URL_RE = re.compile(r"(?<![(\w])(https?://[^\s<>)\"']+)")
 MD_IMAGE_RE = re.compile(r"!\[[^\]]*\]\([^)]+\)")
 WIKI_IMAGE_RE = re.compile(r"!\[\[[^\]]+\]\]")
 CHUNK_FILE_RE = re.compile(r"^chunk-(\d+)\.t2\.md$")
+SRC_CHUNK_FILE_RE = re.compile(r"^chunk-(\d+)\.src\.md$")
 
 
 def split_frontmatter(text: str) -> tuple[str, str]:
@@ -476,6 +478,111 @@ def cmd_split(args: argparse.Namespace) -> int:
     return 0
 
 
+def tail_sentences(text: str, count: int = 3, max_chars: int = 600) -> str:
+    """Extract the last `count` prose sentences for lightweight cross-chunk continuity."""
+    prose = parse_markdown_structure(text)["prose_text"].strip()
+    if not prose:
+        return ""
+    parts = [s.strip() for s in re.split(r"(?<=[.!?。！？])\s+|\n+", prose) if s.strip()]
+    snippet = " ".join(parts[-max(1, count):]) if parts else prose
+    if len(snippet) > max_chars:
+        snippet = "..." + snippet[-max_chars:]
+    return snippet
+
+
+def cmd_next(args: argparse.Namespace) -> int:
+    work_dir = Path(args.work_dir)
+    if not work_dir.is_dir():
+        print(json.dumps({"ok": False, "error": f"Work directory not found: {work_dir}"}, ensure_ascii=False))
+        return 1
+    src_items: list[tuple[int, Path]] = []
+    for item in work_dir.iterdir():
+        if not item.is_file():
+            continue
+        match = SRC_CHUNK_FILE_RE.match(item.name)
+        if match:
+            src_items.append((int(match.group(1)), item))
+    if not src_items:
+        print(json.dumps({"ok": False, "error": "No chunk-NN.src.md files found."}, ensure_ascii=False))
+        return 1
+    src_items.sort(key=lambda pair: pair[0])
+
+    pending_frontmatter = (work_dir / "frontmatter.md").is_file() and not (work_dir / "frontmatter.t2.md").is_file()
+    total = len(src_items)
+    done = 0
+    next_pos = None
+    for pos, (_, src_path) in enumerate(src_items):
+        t2_path = work_dir / src_path.name.replace(".src.md", ".t2.md")
+        if t2_path.is_file() and t2_path.read_text(encoding="utf-8").strip():
+            done += 1
+        elif next_pos is None:
+            next_pos = pos
+
+    if next_pos is None:
+        print(
+            json.dumps(
+                {
+                    "ok": True,
+                    "completed": True,
+                    "pending_frontmatter": pending_frontmatter,
+                    "done": done,
+                    "total": total,
+                    "remaining": 0,
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
+        return 0
+
+    idx, src_path = src_items[next_pos]
+    t2_name = src_path.name.replace(".src.md", ".t2.md")
+    content = src_path.read_text(encoding="utf-8")
+
+    prev_context = None
+    if next_pos > 0:
+        prev_idx, prev_src_path = src_items[next_pos - 1]
+        prev_t2_path = work_dir / prev_src_path.name.replace(".src.md", ".t2.md")
+        prev_context = {
+            "index": prev_idx,
+            "source_tail": tail_sentences(prev_src_path.read_text(encoding="utf-8"), args.context_sentences),
+            "translated_tail": (
+                tail_sentences(prev_t2_path.read_text(encoding="utf-8"), args.context_sentences)
+                if prev_t2_path.is_file()
+                else ""
+            ),
+        }
+
+    glossary_path = Path(args.glossary) if args.glossary else (work_dir / "glossary.md")
+    matched_glossary: list[dict] = []
+    if glossary_path.is_file():
+        for entry in parse_glossary(glossary_path):
+            if term_present(entry["source"], content):
+                matched_glossary.append(entry)
+
+    print(
+        json.dumps(
+            {
+                "ok": True,
+                "completed": False,
+                "pending_frontmatter": pending_frontmatter,
+                "done": done,
+                "total": total,
+                "remaining": total - done,
+                "index": idx,
+                "src_file": src_path.name,
+                "t2_file": t2_name,
+                "prev_context": prev_context,
+                "matched_glossary": matched_glossary,
+                "content": content,
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+    )
+    return 0
+
+
 def cmd_merge(args: argparse.Namespace) -> int:
     work_dir = Path(args.work_dir)
     if not work_dir.is_dir():
@@ -583,6 +690,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_split.add_argument("--max-words", type=int, default=700)
     p_split.add_argument("--max-cjk", type=int, default=1000)
     p_split.set_defaults(func=cmd_split)
+
+    p_next = sub.add_parser("next", help="Get next untranslated chunk with minimal context and matched glossary.")
+    p_next.add_argument("work_dir")
+    p_next.add_argument("--glossary", default=None, help="Optional glossary path (defaults to <work_dir>/glossary.md)")
+    p_next.add_argument("--context-sentences", type=int, default=3)
+    p_next.set_defaults(func=cmd_next)
 
     p_merge = sub.add_parser("merge", help="Merge optional frontmatter and chunk-NN.t2.md files.")
     p_merge.add_argument("work_dir")

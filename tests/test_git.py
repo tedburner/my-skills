@@ -172,3 +172,51 @@ class GitInspection(unittest.TestCase):
         self.assertEqual(files["shared.py"]["flags"], {})
         self.assertEqual(files["env_leak.txt"]["flags"]["worktree"], "possible-secret")
         self.assertIsNone(result["jira_analysis"]["review_key"])
+
+    def test_with_diff_filters_lockfiles_and_secrets_and_detects_style(self):
+        self.git("branch", "-m", "main")
+        for i in range(3):
+            self.commit(f"v{i}", "app.py", f":sparkles: add step {i}")
+        (self.root / "app.py").write_text("\n".join(f"line {i}" for i in range(40)), encoding="utf-8")
+        (self.root / "package-lock.json").write_text('{"lockfileVersion": 3}\n', encoding="utf-8")
+        (self.root / "secret.txt").write_text('token="FAKE_VALUE"\n', encoding="utf-8")
+        self.git("add", "app.py", "package-lock.json", "secret.txt")
+
+        result = self.inspect(0, "--with-diff", "--max-diff-lines", "10")
+        self.assertEqual(result["jira_analysis"]["detected_style"], "gitmoji")
+        by_path = {entry["path"]: entry for entry in result["diff_summary"]["files"]}
+        self.assertTrue(by_path["app.py"]["truncated"])
+        self.assertEqual(by_path["package-lock.json"]["skipped"], "lockfile")
+        self.assertEqual(by_path["secret.txt"]["skipped"], "possible-secret")
+
+    def test_push_check_ready_diverged_and_secret_block(self):
+        self.git("branch", "-m", "main")
+        self.commit("base", "app.py", ":tada: init")
+        bare = self.root.parent / "bare_remote.git"
+        subprocess.run(["git", "init", "--bare", str(bare)], capture_output=True, check=True, env=self.env)
+        self.git("remote", "add", "origin", str(bare))
+
+        # First push (remote branch does not exist yet)
+        first = self.inspect(0, "--push-check")
+        self.assertTrue(first["ready"])
+        self.assertTrue(first["first_push"])
+        self.git("push", "-u", "origin", "main")
+
+        # Up-to-date -> not ready (ahead == 0)
+        up = self.inspect(1, "--push-check")
+        self.assertFalse(up["ready"])
+        self.assertEqual(up["reason"], "up-to-date")
+
+        # Clean local commit ahead -> ready
+        self.commit("next", "app.py", ":bug: fix logic")
+        ahead = self.inspect(0, "--push-check")
+        self.assertTrue(ahead["ready"])
+        self.assertEqual(ahead["ahead"], 1)
+        self.assertEqual(len(ahead["commits"]), 1)
+
+        # Unpushed commit introducing a secret -> blocked without leaking value
+        self.commit('api_key="FAKE_VALUE"', "leak.txt", ":wrench: bad config")
+        blocked = self.inspect(1, "--push-check")
+        self.assertFalse(blocked["ready"])
+        self.assertEqual(blocked["reason"], "secret-risk")
+        self.assertEqual(blocked["secret_risks"][0]["path"], "leak.txt")

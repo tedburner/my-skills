@@ -80,8 +80,12 @@ description: 面向文章与长文的高质量三步式精译工作流（定调�
   ```
 - **A3 逐块精译（含跨块语境衔接）**：
   - 若存在 `frontmatter.md`，按第 4 节规则译出 `frontmatter.t2.md`。
-  - 翻译第 `N` 块 `chunk-NN.src.md`（`N > 1`）时，将第 `N-1` 块末尾 2–3 句的原文与精稿作为**只读上文语境**，确保代词指代（如 `this approach`、`it`）与段间转折自然衔接，不重复输出上文。
-  - 每块在思考内出初稿，写出 `chunk-NN.reflection.md`（四维反思要点，不复制整段初稿）与 `chunk-NN.t2.md`（精稿），逐块推进。
+  - 每块优先运行 `next` 子命令获取当前待译块、上一块末尾 2–3 句只读语境（`prev_context`）及仅在本块命中的术语子集（`matched_glossary`），避免整块重读上一块全文或全量术语表：
+    ```text
+    python "<skill-dir>/scripts/translate_helper.py" next "<work_dir>"
+    ```
+  - 结合 `prev_context` 确保代词指代（如 `this approach`、`it`）与段间转折自然衔接，不重复输出上文。
+  - 每块在思考内出初稿，写出 `chunk-NN.reflection.md`（四维反思要点，不复制整段初稿）与 `chunk-NN.t2.md`（精稿），逐块推进直至 `completed = true`。
 - **A4 确定性拼接**（自动按数字序拼接并在开头合入 `frontmatter.t2.md`）：
   ```text
   python "<skill-dir>/scripts/translate_helper.py" merge "<work_dir>" "<output_file>"
@@ -97,7 +101,8 @@ description: 面向文章与长文的高质量三步式精译工作流（定调�
     python "<skill-dir>/scripts/translate_helper.py" cleanup "<work_dir>"
     ```
   - 按步骤 1 判定的 `delivery` 模式交付（`inline` 输出全文，`file` 输出文件链接、校验摘要与可选配图本地化提示）。
-- **断点续做**：若中途中断，检查 `<work_dir>` 已有文件，从第一个缺失的 `chunk-NN.t2.md` 继续，不重复翻译已完成块。
+- **断点续做**：若中途中断，直接运行 `next` 子命令从第一个缺失的 `chunk-NN.t2.md` 继续，不重复翻译已完成块。
+- **无 Python / 脚本不可用兜底**：若当前环境无法运行脚本，按标题/段落边界手工分块并自行维护 `glossary.md`，交付前对照第 4 节「翻译红线」逐项人工核对标题、代码块、占位符、URL、配图与术语一致性，并在文件交付摘要中注明「未运行脚本校验」。
 
 ---
 

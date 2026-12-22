@@ -5,7 +5,7 @@ description: 上传博客图片或附件到已配置的 COS、OSS、S3、R2 或�
 
 # S3 文件上传
 
-使用 [上传脚本](scripts/upload.py)（替换 `<skill-dir>`；若技能目录已配置 `.venv`，优先使用对应解释器）。默认按 `~/.config/s3-upload/config.json` 中的 `default_profile` 选择目标，临时切换用 `--profile`。首次使用、切换服务商或排障时读 [配置与用法](references/configuration.md)。
+使用 [上传脚本](scripts/upload.py)（替换 `<skill-dir>`；若技能目录已配置 `.venv`，优先使用对应解释器）。默认按 `~/.config/s3-upload/config.json` 中的 `default_profile` 选择目标，临时切换用 `--profile`。首次使用、切换服务商或排障时读 [配置与用法](references/configuration.md)。**无 Python 或缺少 `boto3` 依赖时**：优先引导安装 [requirements.txt](requirements.txt) 或检查本机已有官方 CLI（如 `aws`、`coscli`、`ossutil`、`rclone`），仍须执行同等的敏感文件核查、目标预览与显式确认，绝不静默跳过安全门禁。
 
 ## 预览与确认
 

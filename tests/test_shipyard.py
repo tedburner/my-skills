@@ -85,3 +85,64 @@ class Shipyard(unittest.TestCase):
                 "| 确认依据与日期 | 用户 2026-12-12 确认 |\n## 实施日志\n## 最终验收")
         self.check(design=DESIGN, tasks=skip)
         self.check(1, design=DESIGN, tasks=skip.replace("实施日志", "其他"))
+
+    def test_status_and_sync(self):
+        import json
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            proj = root / "demo-proj"
+            proj.mkdir()
+            # Missing anchor + stale progress counts
+            (proj / "design.md").write_text(
+                "| 当前阶段 | 实施 |\n| 项目状态 | 进行中 |\n| 设计进度 | 有效设计点已解决 0 / 0 |\n\n"
+                "### [x] 1. 输入校验\n\n### [ ] 2. 限流策略\n",
+                encoding="utf-8",
+            )
+            (proj / "tasks.md").write_text(
+                "| 项目阶段与状态 | 见 [设计](design.md) |\n| 清单状态 | 已确认 |\n"
+                "| 确认依据与日期 | 2026-12-12 用户确认 |\n| 验收进度 | 有效任务完成 0 / 0（其中本地交付 0 / 0） |\n\n"
+                "### [x] T-1 本地实现\n\n- 回链：[设计](design.md#design-1)\n\n**验证记录**\n\n2026-12-12 单测通过。\n\n"
+                "### [ ] T-2 联调\n\n- 回链：[设计](design.md#design-2)\n- 验收阶段：最终验收（外部依赖）\n",
+                encoding="utf-8",
+            )
+
+            # --sync adds missing anchors and recalculates progress counts
+            sync_proc = subprocess.run([sys.executable, "-B", "-X", "utf8", SCRIPT, proj, "--sync"],
+                                       capture_output=True, encoding="utf-8")
+            self.assertEqual(sync_proc.returncode, 0, sync_proc.stdout + sync_proc.stderr)
+            sync_data = json.loads(sync_proc.stdout)
+            self.assertTrue(sync_data["ok"])
+            self.assertEqual(sync_data["anchors_added"], 4)
+            self.assertEqual(sorted(sync_data["updated_files"]), ["design.md", "tasks.md"])
+
+            # --status on single project
+            st_proc = subprocess.run([sys.executable, "-B", "-X", "utf8", SCRIPT, proj, "--status"],
+                                     capture_output=True, encoding="utf-8")
+            self.assertEqual(st_proc.returncode, 0, st_proc.stdout + st_proc.stderr)
+            st = json.loads(st_proc.stdout)
+            self.assertEqual(st["mode"], "lightweight")
+            self.assertEqual(st["progress"]["design"], {"done": 1, "total": 2})
+            self.assertEqual(st["progress"]["tasks"], {"done": 1, "total": 2, "local_done": 1, "local_total": 1})
+            self.assertEqual([d["id"] for d in st["pending_design"]], ["2"])
+            self.assertEqual([t["id"] for t in st["pending_tasks_external"]], ["T-2"])
+
+            # --status on parent directory lists projects
+            parent_proc = subprocess.run([sys.executable, "-B", "-X", "utf8", SCRIPT, root, "--status"],
+                                         capture_output=True, encoding="utf-8")
+            self.assertEqual(parent_proc.returncode, 0, parent_proc.stdout + parent_proc.stderr)
+            listed = json.loads(parent_proc.stdout)["projects"]
+            self.assertEqual(len(listed), 1)
+            self.assertEqual(listed[0]["directory"], "demo-proj")
+
+            # Archived project is skipped by --sync
+            arch = root / "archived-proj"
+            arch.mkdir()
+            (arch / "design.md").write_text(
+                "| 当前阶段 | 已归档 |\n| 项目状态 | 已归档 |\n| 废弃原因 | 已取消 |\n\n### [ ] 1. 旧项\n",
+                encoding="utf-8",
+            )
+            arch_proc = subprocess.run([sys.executable, "-B", "-X", "utf8", SCRIPT, arch, "--sync"],
+                                       capture_output=True, encoding="utf-8")
+            self.assertEqual(arch_proc.returncode, 0, arch_proc.stdout + arch_proc.stderr)
+            self.assertEqual(json.loads(arch_proc.stdout)["skipped"], "archived")
