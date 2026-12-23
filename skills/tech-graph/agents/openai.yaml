@@ -1,0 +1,4 @@
+interface:
+  display_name: "Tech Graph 技术图谱生成器"
+  short_description: "把技术文章、工具清单和选型资料整理为手绘或专业风格的技术信息图"
+  default_prompt: "使用 $tech-graph 将这份工具清单绘制成双栏手绘技术信息图，输出 SVG 和高清 PNG。"
