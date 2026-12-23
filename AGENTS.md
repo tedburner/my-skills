@@ -38,15 +38,22 @@ skills/<技能名>/
 
 | 技能名称 | 命令 | 说明 |
 |----------|------|------|
-| Git Commit 生成器 | `/git-commit` | 检查暂存范围、冲突与敏感风险，按 Gitmoji、Jira 或仓库规范拟稿，支持单号推断、四选一确认和独立推送 |
-| Repo 架构图生成器 | `/repo-architecture-flow` | 单次扫描收集多语言证据，支持 7 类图型和双主题，校验 SVG 与可编辑 Draw.io 的布局、标签和有向边 |
-| Shipyard 技术方案流程 | `/shipyard` | 轻量设计或 HLD/LLD 分阶段实施，区分本地与外部验收，支持进度、回链校验及跨会话恢复和归档 |
-| S3 文件上传 | `/s3-upload` | 预览并核对 COS、OSS、S3 或 R2 上传计划，检查敏感文件和覆盖风险，生成 Markdown 链接并按授权删除单个对象 |
-| 文章精译工作流 | `/article-translate` | 定调初稿、四维审校与精稿校验，支持长文分块衔接、术语一致性检查、超长文按文件交付与临时目录清理 |
+| <img src="docs/logo/git-commit.png" width="28" height="28" align="center" alt=""> Git Commit 生成器 | `/git-commit` | 检查暂存范围、冲突与敏感风险，按 Gitmoji、Jira 或仓库规范拟稿，支持单号推断、四选一确认和独立推送 |
+| <img src="docs/logo/repo-architecture-flow.png" width="28" height="28" align="center" alt=""> Repo 架构图生成器 | `/repo-architecture-flow` | 单次扫描收集多语言证据，支持 7 类图型和双主题，校验 SVG 与可编辑 Draw.io 的布局、标签和有向边 |
+| <img src="docs/logo/shipyard.png" width="28" height="28" align="center" alt=""> Shipyard 技术方案流程 | `/shipyard` | 轻量设计或 HLD/LLD 分阶段实施，区分本地与外部验收，支持进度、回链校验及跨会话恢复和归档 |
+| <img src="docs/logo/s3-upload.png" width="28" height="28" align="center" alt=""> S3 文件上传 | `/s3-upload` | 预览并核对 COS、OSS、S3 或 R2 上传计划，检查敏感文件和覆盖风险，生成 Markdown 链接并按授权删除单个对象 |
+| <img src="docs/logo/article-translate.png" width="28" height="28" align="center" alt=""> 文章精译工作流 | `/article-translate` | 定调初稿、四维审校与精稿校验，支持长文分块衔接、术语一致性检查、超长文按文件交付与临时目录清理 |
+| <img src="docs/logo/janitor.png" width="28" height="28" align="center" alt=""> Janitor 代码清道夫 | `/janitor` | 开发后扫尾，核实并清理过期注释、已完成待办、调试残留与局部技术债，支持只读盘点和行为验证 |
 
 ---
 
 ## 开发规范
+
+### 技能 Logo
+
+在 `docs/logo/` 按技能目录名保存 SVG 源图和 512 × 512 的 PNG，两个技能列表均引用 28 × 28 的 PNG。保留圆角外的透明区域。
+
+使用 96 × 96 画布、半径 23 的深蓝色底（`#132039`），主体约占画布的 70%～76%。以一种主题色搭配白色（`#F5FAFF`），必要时少量点缀。常规描边 7～8，复杂图形可降至 5.5～6.5。文字转路径，在浅色和深色背景下检查 28px 的辨识度。
 
 ### 新增或更新技能后
 

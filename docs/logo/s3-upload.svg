@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 96 96" role="img">
+  <title>S3 文件上传</title>
+  <rect width="96" height="96" rx="23" fill="#132039"/>
+  <path d="M33 64h-5a14 14 0 0 1-1-28 22 22 0 0 1 42 2 13 13 0 0 1-1 26h-5" stroke="#FFBE56" stroke-width="8" stroke-linecap="round" fill="none"/>
+  <path d="M48 78V42M35 55l13-13 13 13" stroke="#F5FAFF" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+</svg>

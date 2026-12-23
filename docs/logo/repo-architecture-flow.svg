@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 96 96" role="img">
+  <title>Repo 架构图生成器</title>
+  <rect width="96" height="96" rx="23" fill="#132039"/>
+  <path d="M48 30v17M24 63V47h48v16" stroke="#F5FAFF" stroke-width="7" stroke-linejoin="round" fill="none"/>
+  <rect x="31" y="15" width="34" height="22" rx="6" fill="#B59BFF"/>
+  <rect x="11" y="58" width="26" height="22" rx="6" fill="#B59BFF"/>
+  <rect x="59" y="58" width="26" height="22" rx="6" fill="#B59BFF"/>
+</svg>

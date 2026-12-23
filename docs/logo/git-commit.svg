@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 96 96" role="img">
+  <title>Git Commit 生成器</title>
+  <rect width="96" height="96" rx="23" fill="#132039"/>
+  <path d="M26 24v47m0-13c0-18 38-7 38-31" stroke="#FF896F" stroke-width="8" fill="none"/>
+  <circle cx="26" cy="24" r="10" fill="#FF896F"/>
+  <circle cx="64" cy="24" r="10" fill="#FF896F"/>
+  <circle cx="26" cy="71" r="10" fill="#FF896F"/>
+  <path d="m50 64 10 10 19-23" stroke="#F5FAFF" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+</svg>
