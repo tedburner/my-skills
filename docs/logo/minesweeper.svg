@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 96 96" role="img">
+  <title>项目扫雷器</title>
+  <rect width="96" height="96" rx="23" fill="#132039"/>
+  <g fill="none" stroke-width="7" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M14 28V15h13m42 0h13v13M14 68v13h13m42 0h13V68" stroke="#F5FAFF"/>
+    <path d="M48 23v50M23 48h50M30 30l36 36M30 66l36-36" stroke="#FF7954"/>
+  </g>
+  <circle cx="48" cy="48" r="19" fill="#FF7954"/>
+  <circle cx="43" cy="43" r="5" fill="#F5FAFF"/>
+</svg>

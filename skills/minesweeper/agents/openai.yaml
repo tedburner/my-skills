@@ -1,0 +1,4 @@
+interface:
+  display_name: "Minesweeper 项目扫雷器"
+  short_description: "上线前只读审查项目风险，按证据分级，复核已有告警与历史整改结果"
+  default_prompt: "使用 $minesweeper 只读审查本次改动，按交付风险排序，列出依据、整改建议与待验证项。"
