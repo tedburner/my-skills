@@ -27,10 +27,19 @@ skills/<技能名>/
 
 ### 质量准则
 
-1. **渐进式披露**：`SKILL.md` 只放每次执行都必需的流程与红线；多分支图型、大段模板或长映射表下沉到 `references/` 并写明读取时机。
-2. **确定性检查脚本化与优雅兜底**：重复性的仓库扫描、XML/坐标重叠检测、格式校验、截断摘要与进度同步优先封装到 `scripts/`（仅依赖 Python 标准库），避免让模型靠心算做机械校验或读入无关大文件；同时在 `SKILL.md` 明确无 Python / 缺依赖时的降级兜底路径，兜底时不得跳过安全门禁，且须如实说明未运行脚本校验。
-3. **跨平台 Shell 兼容**：命令示例须兼容 Windows PowerShell 与 macOS/Linux bash/zsh（例如 Git `@{u}` 必须加引号写作 `"@{u}"`，不在通用命令中硬编码 `2>/dev/null || true` 或 bash heredoc）。
-4. **安全与授权边界**：涉及 Git 提交/推送、外部发布的技能必须保留敏感信息扫描与显式确认门禁，并兼容用户更高优先级的全局安全规则。
+1. **Skill / Rule / Script 三层分层**：需要上下文判断、多轮追问或适应性工作流放 `skills/`；跨技能常驻红线放 `rules/`；相同输入必得相同结果的扫描、校验与元数据生成放 `scripts/`（仅依赖 Python 3.9+ 标准库）。
+2. **渐进式披露与逐句裁剪**：`SKILL.md` 只放每次执行都必需的流程与红线（建议控制在 300 行内）；多分支图型、大段模板或长映射表下沉到 `references/` 并写明读取时机。新增规则优先合并进已有条目，避免同义堆砌；不写无法改变模型默认行为的空洞说教。
+3. **禁止无标签纯文本回复模板**：`SKILL.md` 中描述聊天输出字段时使用普通 Markdown 列表，避免使用无语言标签的围栏代码块（防止模型逐字照抄输出等宽回执）；可执行代码/命令块须带明确语言标签（`validate_skills.py` 强制检查）。
+4. **确定性检查脚本化与优雅兜底**：重复性的仓库扫描、XML/坐标重叠检测、格式校验、截断摘要与进度同步优先封装到 `scripts/`，同时在 `SKILL.md` 明确无 Python / 缺依赖时的降级兜底路径，兜底时不得跳过安全门禁，且须如实说明未运行脚本校验。
+5. **跨平台 Shell 与客户端兼容**：命令示例须兼容 Windows PowerShell 与 macOS/Linux bash/zsh（例如 Git `@{u}` 必须加引号写作 `"@{u}"`，不在通用命令中硬编码 `2>/dev/null || true` 或 bash heredoc）。多客户端能力映射统一记录在 `docs/harness/README.md`；凡在 frontmatter 声明 `disable-model-invocation: true` 的技能，必须在 `agents/openai.yaml` 同步声明 `allow_implicit_invocation: false`。
+6. **安全与授权边界**：涉及 Git 提交/推送、外部发布的技能必须保留敏感信息扫描与显式确认门禁，并兼容用户更高优先级的全局安全规则。
+
+### 单一事实源与生成产物
+
+- `VERSION` 是全仓库唯一版本号来源，`SKILL.md` frontmatter 不得声明 `version`。
+- `.claude-plugin/marketplace.json`、`.agents/plugins/marketplace.json`、`.codex-plugin/plugin.json` 与根目录 `plugin.json` 均为生成产物，禁止手改；修改 `VERSION` 或 `SKILL.md` frontmatter 后运行 `python3 -B scripts/build_metadata.py`（或 `make regenerate`）重新生成。
+- `skills/RESOLVER.md` 维护全部技能的路由、消歧与串联关系，与 `README.md`、`AGENTS.md` 技能表共同接受 `scripts/validate_skills.py` 校验。
+- `packaging.allowlist` 为默认拒绝的发布白名单，由 `scripts/package_skills.py` 校验并打包。
 
 ---
 
@@ -60,6 +69,7 @@ skills/<技能名>/
 
 ### 新增或更新技能后
 
-1. **必须同步更新 `README.md` 与 `AGENTS.md` 中的技能列表表格**，保持 `技能名称`、`命令`、`说明` 三列一致。
-2. 核对技能内部所有相对 Markdown 链接（`references/*.md`、`scripts/*.py`）均指向真实存在的文件，无断链或过期引用。
-3. 若修改了 `scripts/*.py`，交付前必须运行语法与功能自测（含正常样本与异常拦截样本）。
+1. **必须同步更新 `README.md`、`AGENTS.md` 中的技能列表表格与 `skills/RESOLVER.md` 路由表**，保持三处一致。
+2. 修改 `VERSION` 或 `SKILL.md` frontmatter 后，必须运行 `python3 -B scripts/build_metadata.py` 同步更新多端 Plugin 清单。
+3. 核对技能内部所有相对 Markdown 链接（`references/*.md`、`scripts/*.py`）均指向真实存在的文件，无断链或过期引用。
+4. 交付前运行 `make test`（或依次执行 `validate_skills.py`、`build_metadata.py --check`、`package_skills.py --check` 与 `unittest` 回归）。

@@ -1,0 +1,17 @@
+# Default-deny allowlist for scripts/package_skills.py.
+# Only paths matching one of these patterns ship in dist/my-skills-<version>.zip.
+# Structural excludes (.DS_Store, __pycache__, *.pyc, *.zip, *.miora, .git/, dist/)
+# always override allowlist matches.
+
+VERSION
+README.md
+AGENTS.md
+plugin.json
+.claude-plugin/marketplace.json
+.agents/plugins/marketplace.json
+.codex-plugin/plugin.json
+docs/harness/**
+docs/logo/**
+rules/**
+scripts/setup-rule.sh
+skills/**

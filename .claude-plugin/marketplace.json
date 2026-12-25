@@ -1,0 +1,126 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "my-skills",
+  "description": "Personal Agent Skills collection for Claude Code, Codex, and Antigravity: article-translate, git-commit, janitor, maestro, minesweeper, repo-architecture-flow, s3-upload, shipyard, tech-graph.",
+  "owner": {
+    "name": "tedburner"
+  },
+  "plugins": [
+    {
+      "name": "my-skills",
+      "description": "Installs the full My Skills toolkit (9 skills): /my-skills:article-translate, /my-skills:git-commit, /my-skills:janitor, /my-skills:maestro, /my-skills:minesweeper, /my-skills:repo-architecture-flow, /my-skills:s3-upload, /my-skills:shipyard, /my-skills:tech-graph.",
+      "version": "1.0.0",
+      "category": "development",
+      "source": "./",
+      "homepage": "https://github.com/tedburner/my-skills"
+    },
+    {
+      "name": "my-skills-article-translate",
+      "description": "面向文章与长文的高质量三步式精译工作流（定调初稿 → 四维审校 → 精稿校验），支持技术博客、文档、论文、专栏特稿、Newsletter 等成段文本的中英互译及多语种翻译。提供文体与受众定调、去翻译腔清单、地区用语本地化、长文自动分块与跨块语境衔接、术语表与隐喻难点校验、YAML Frontmatter 处理、超长文按文件交付及临时目录自动清理。凡用户要求翻译文章、长文、技术文档、论文、博客或润色已有译文时使用；单个词义查询或语法答疑不触发。",
+      "version": "1.0.0",
+      "category": "development",
+      "source": "./skills/article-translate",
+      "homepage": "https://github.com/tedburner/my-skills",
+      "skills": [
+        "./"
+      ],
+      "strict": false
+    },
+    {
+      "name": "my-skills-git-commit",
+      "description": "生成或润色 Git 提交说明，按确认范围提交或推送已有提交。支持 Gitmoji、仓库规范和 Jira 格式。可指定 Jira 单号或从分支推断单号，并根据改动判断提交类型。只读历史、差异查询和单纯解决冲突不触发。",
+      "version": "1.0.0",
+      "category": "development",
+      "source": "./skills/git-commit",
+      "homepage": "https://github.com/tedburner/my-skills",
+      "skills": [
+        "./"
+      ],
+      "strict": false
+    },
+    {
+      "name": "my-skills-janitor",
+      "description": "项目清道夫。用于开发或重构后扫尾、清理过期注释与已完成 TODO、排查调试残留和死代码、偿还局部技术债， 以及同步项目文档与 AGENTS.md / CLAUDE.md、整理项目记忆、审计规则执行情况、交接前盘点临时文件。 用户点名 /janitor、要求“给这次改动收个尾”“文档和代码对不上”“只盘点一下技术债”时使用。 常规开发调试、纯文稿润色、磁盘清理或缺少项目语境的“整理”不触发。",
+      "version": "1.0.0",
+      "category": "development",
+      "source": "./skills/janitor",
+      "homepage": "https://github.com/tedburner/my-skills",
+      "skills": [
+        "./"
+      ],
+      "strict": false
+    },
+    {
+      "name": "my-skills-maestro",
+      "description": "统一编排本机已安装的 AI 编程 CLI（Codex、Claude Code、Antigravity、OpenCode、Pi 及任意 ACP 后端）：支持多模型独立出方案、看方案挑刺、审改动、随口咨询，以及结构化 Brief 派活、工作通道（Lanes）路由、队列调度与主控验收合入。用户说“让 Codex/Claude/Gemini/OpenCode/Pi 审一下或做这块”“多模型协作”“独立出一份方案”“配置派活通道/Lanes”“派给外部 CLI 实现并验收”时触发。任务极小可直接完成或用户明确要求由当前助手亲自编写时不触发。",
+      "version": "1.0.0",
+      "category": "development",
+      "source": "./skills/maestro",
+      "homepage": "https://github.com/tedburner/my-skills",
+      "skills": [
+        "./"
+      ],
+      "strict": false
+    },
+    {
+      "name": "my-skills-minesweeper",
+      "description": "项目扫雷器。用于上线前风险评估、变更排雷、专项质量审查、已有安全告警分诊和历史整改复核。 用户说“给项目扫个雷”“这次改动能否发布”“复查上次的风险清单”时使用。默认只读。 单个已发生故障的调试、过期注释清理、扫雷游戏不触发。",
+      "version": "1.0.0",
+      "category": "development",
+      "source": "./skills/minesweeper",
+      "homepage": "https://github.com/tedburner/my-skills",
+      "skills": [
+        "./"
+      ],
+      "strict": false
+    },
+    {
+      "name": "my-skills-repo-architecture-flow",
+      "description": "依据代码或方案绘制、更新项目分层、调用链及双方案对比图，输出 SVG 和可编辑 Draw.io，支持工程与手绘风。纯部署拓扑仅在用户明确要求时使用。",
+      "version": "1.0.0",
+      "category": "development",
+      "source": "./skills/repo-architecture-flow",
+      "homepage": "https://github.com/tedburner/my-skills",
+      "skills": [
+        "./"
+      ],
+      "strict": false
+    },
+    {
+      "name": "my-skills-s3-upload",
+      "description": "上传博客图片或附件到已配置的 COS、OSS、S3、R2 或兼容存储，生成 Markdown 链接，按明确指定的键或 URL 删除单个云端对象。仅编辑本地文章或移除引用时不操作云端。",
+      "version": "1.0.0",
+      "category": "development",
+      "source": "./skills/s3-upload",
+      "homepage": "https://github.com/tedburner/my-skills",
+      "skills": [
+        "./"
+      ],
+      "strict": false
+    },
+    {
+      "name": "my-skills-shipyard",
+      "description": "当用户需要技术方案落盘、概要设计（HLD）、详细设计（LLD）、任务拆解（工单/tasks.md）、实施计划， 或要按已有设计跨会话继续开发（如“继续某项目”“推进下一步工单”）时使用。 适用于需要文档化记录决策、契约与验收进度的功能或项目；仅需口头快速讨论或无需方案拆解的小改动不使用。",
+      "version": "1.0.0",
+      "category": "development",
+      "source": "./skills/shipyard",
+      "homepage": "https://github.com/tedburner/my-skills",
+      "skills": [
+        "./"
+      ],
+      "strict": false
+    },
+    {
+      "name": "my-skills-tech-graph",
+      "description": "将技术文章、工具清单、选型笔记或参考截图整理为中文技术信息图，支持手绘科普、专业排版与暗色科技风，输出 SVG 和 PNG。 用于 /tech-graph、技术全景图、双栏工具清单、知识卡片、教程长图和技术选型海报。源码调用链、系统分层和部署拓扑交给架构制图流程。",
+      "version": "1.0.0",
+      "category": "development",
+      "source": "./skills/tech-graph",
+      "homepage": "https://github.com/tedburner/my-skills",
+      "skills": [
+        "./"
+      ],
+      "strict": false
+    }
+  ]
+}

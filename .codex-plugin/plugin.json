@@ -1,0 +1,6 @@
+{
+  "name": "my-skills",
+  "version": "1.0.0",
+  "description": "Personal Agent Skills collection for Claude Code, Codex, and Antigravity: article-translate, git-commit, janitor, maestro, minesweeper, repo-architecture-flow, s3-upload, shipyard, tech-graph.",
+  "homepage": "https://github.com/tedburner/my-skills"
+}

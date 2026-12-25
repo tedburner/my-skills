@@ -26,9 +26,17 @@
 
 > 请帮我安装 `https://github.com/tedburner/my-skills` 中的全部技能（或仅安装 `skills/<技能名>`）。先克隆或拉取仓库，识别我当前客户端对应的 skills 目录，通过复制或软链安装到该目录。保留我已有的其他技能，遇到同名冲突先向我确认再覆盖；若安装 `s3-upload` 请提示我按需安装 `requirements.txt`。安装完成后核对文件并告诉我安装路径与结果。
 
-### 方式二：手动安装
+### 方式二：作为 Plugin 安装（Claude Code / Antigravity / Codex）
 
-克隆仓库后，将 `skills/<技能名>` 复制或软链到对应客户端的 skills 目录即可：
+本仓库通过 `VERSION` 单一事实源生成多端 Plugin 清单（详见 [跨客户端适配说明](docs/harness/README.md)）：
+
+- **Antigravity**：`agy plugin install https://github.com/tedburner/my-skills`
+- **Claude Code**：添加本仓库 Marketplace（`.claude-plugin/marketplace.json`），支持整包 `my-skills` 或单技能 `my-skills-<技能名>`
+- **Codex**：通过 `.agents/plugins/marketplace.json` 与 `.codex-plugin/plugin.json` 加载
+
+### 方式三：手动安装技能
+
+克隆仓库后，将 `skills/<技能名>` 复制或软链到对应客户端的 skills 目录即可（路由与消歧见 [skills/RESOLVER.md](skills/RESOLVER.md)）：
 
 ```text
 git clone https://github.com/tedburner/my-skills.git
@@ -38,8 +46,17 @@ git clone https://github.com/tedburner/my-skills.git
 |--------|------------------------|
 | Claude Code | `~/.claude/skills/` |
 | Codex | `~/.codex/skills/` |
-| Antigravity | `~/.gemini/antigravity/skills/` |
+| Antigravity | `~/.gemini/config/skills/`（或 `~/.gemini/antigravity/skills/`） |
 | 通用跨客户端 | `~/.agents/skills/` |
+
+### 可选：安装跨技能 Rules
+
+`rules/` 目录提供可选的常驻规则（[跨技能通用红线](rules/anti-patterns.md)、[路由提示](rules/my-skills-routing.md)），可通过幂等脚本安装到对应客户端：
+
+```bash
+bash scripts/setup-rule.sh anti-patterns claude-code      # 或 antigravity / codex
+bash scripts/setup-rule.sh my-skills-routing antigravity  # 非 Claude 宿主推荐
+```
 
 ---
 
@@ -48,11 +65,15 @@ git clone https://github.com/tedburner/my-skills.git
 在仓库根目录使用 Python 3.9+ 和 Git。按环境将 `python` 换成 `python3` 或 `py -3`。每个技能可单独安装。
 
 ```text
+make test
+# 或分别执行：
 python -B scripts/validate_skills.py
+python -B scripts/build_metadata.py --check
+python -B scripts/package_skills.py --check
 python -B -m unittest discover -s tests
 ```
 
-第一条命令检查入口字段、客户端元数据、链接、脚本语法及两份技能表。第二条使用临时仓库、示例文档、图形和模拟存储客户端做离线回归。检查只需标准库，实际云端操作另需安装 [S3 依赖](skills/s3-upload/requirements.txt)。
+上述命令依次检查入口字段、客户端元数据、无标签代码块、链接、路由表、`VERSION` 生成漂移、白名单打包覆盖及全部离线回归测试。检查只需标准库，实际云端操作另需安装 [S3 依赖](skills/s3-upload/requirements.txt)。
 
 ## 备份说明
 

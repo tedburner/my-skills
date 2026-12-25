@@ -13,5 +13,6 @@ __pycache__/
 .translate-work/
 
 # Local skill packages & scratch exports
+dist/
 skills/*.zip
 *.miora

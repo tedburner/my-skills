@@ -1,0 +1,26 @@
+name: Validate Skills
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Check whitespace and conflict markers
+        run: git diff --check
+      - name: Validate skills, routing, and syntax
+        run: python3 -B scripts/validate_skills.py
+      - name: Verify generated metadata and plugin mirrors
+        run: python3 -B scripts/build_metadata.py --check
+      - name: Run offline unit tests
+        run: python3 -B -m unittest discover -s tests
+      - name: Dry-run allowlist package check
+        run: python3 -B scripts/package_skills.py --check
