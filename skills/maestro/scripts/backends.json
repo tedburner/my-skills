@@ -1,0 +1,159 @@
+[
+  {
+    "id": "codex",
+    "short": "Codex",
+    "name": "Codex（OpenAI GPT）",
+    "kind": "codex",
+    "find": ["codex"],
+    "paths": [
+      "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex",
+      "~/AppData/Roaming/npm/codex.cmd"
+    ],
+    "login": ["login"],
+    "usage": {
+      "env_dir": "CODEX_HOME",
+      "home_subdir": ".codex",
+      "glob": "sessions/*/*/*/rollout-*.jsonl"
+    }
+  },
+  {
+    "id": "claude",
+    "short": "Claude",
+    "name": "Claude Code（Anthropic Claude）",
+    "kind": "claude",
+    "find": ["claude"],
+    "paths": [
+      "~/Library/Application Support/Claude/claude-code/*/*/claude.app/Contents/MacOS/claude",
+      "~/.claude/local/claude",
+      "~/.local/bin/claude.exe",
+      "~/AppData/Roaming/npm/claude.cmd",
+      "~/AppData/Roaming/Claude/claude-code/*/*/claude.exe"
+    ],
+    "login": ["auth", "login"],
+    "usage": {
+      "env_dir": "CLAUDE_CONFIG_DIR",
+      "home_subdir": ".claude",
+      "glob": "projects/*/*.jsonl"
+    }
+  },
+  {
+    "id": "antigravity",
+    "short": "Antigravity",
+    "name": "Antigravity（Google Gemini）",
+    "kind": "agy",
+    "find": ["agy"],
+    "paths": [
+      "~/AppData/Local/Programs/Antigravity/resources/app/bin/agy.cmd",
+      "~/.local/bin/agy.exe"
+    ],
+    "usage": {
+      "home_subdir": ".gemini/antigravity-cli",
+      "glob": "conversations/*.db"
+    }
+  },
+  {
+    "id": "opencode",
+    "short": "OpenCode",
+    "name": "OpenCode CLI",
+    "kind": "opencode",
+    "find": ["opencode"],
+    "paths": [
+      "~/AppData/Roaming/npm/opencode.cmd"
+    ],
+    "login": ["auth", "login"]
+  },
+  {
+    "id": "pi",
+    "short": "Pi",
+    "name": "Pi Coding Agent",
+    "kind": "pi",
+    "find": ["pi"],
+    "paths": [
+      "~/AppData/Roaming/npm/pi.cmd"
+    ],
+    "usage": {
+      "home_subdir": ".pi/agent",
+      "glob": "sessions/*/*.jsonl"
+    }
+  },
+  {
+    "id": "gemini",
+    "short": "Gemini CLI",
+    "name": "Gemini CLI（ACP）",
+    "kind": "acp",
+    "find": ["gemini"],
+    "args": ["--acp"]
+  },
+  {
+    "id": "grok",
+    "short": "Grok",
+    "name": "Grok Build（ACP）",
+    "kind": "acp",
+    "find": ["grok"],
+    "args": ["agent", "stdio"],
+    "login": ["login"],
+    "usage": {
+      "home_subdir": ".grok",
+      "glob": "sessions/*/*"
+    }
+  },
+  {
+    "id": "hermes",
+    "short": "Hermes",
+    "name": "Hermes Agent（ACP）",
+    "kind": "acp",
+    "find": ["hermes"],
+    "args": ["acp"]
+  },
+  {
+    "id": "dsh",
+    "short": "DeepSeek",
+    "name": "DeepSeek Harness（ACP）",
+    "kind": "acp",
+    "find": ["dsh"],
+    "args": ["--profile", "acp"]
+  },
+  {
+    "id": "codebuddy",
+    "short": "CodeBuddy",
+    "name": "CodeBuddy（ACP）",
+    "kind": "acp",
+    "find": ["codebuddy", "cbc"],
+    "args": ["--acp"]
+  },
+  {
+    "id": "qwen",
+    "short": "Qwen",
+    "name": "Qwen Code（ACP）",
+    "kind": "acp",
+    "find": ["qwen"],
+    "args": ["--acp"]
+  },
+  {
+    "id": "kimi",
+    "short": "Kimi",
+    "name": "Kimi Code（ACP）",
+    "kind": "acp",
+    "find": ["kimi"],
+    "args": ["acp"],
+    "login": ["login"],
+    "usage": {
+      "home_subdir": ".kimi-code",
+      "glob": "sessions/*/session_*"
+    }
+  },
+  {
+    "id": "minimax",
+    "short": "MiniMax",
+    "name": "MiniMax Code（ACP）",
+    "kind": "acp",
+    "find": ["mcode"],
+    "args": ["acp"],
+    "login": ["login"],
+    "usage": {
+      "env_dir": "MINIMAX_DATA_DIR",
+      "home_subdir": ".minimax",
+      "glob": "v2/sessions/*/*/*-session_*"
+    }
+  }
+]

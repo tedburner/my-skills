@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 96 96" role="img">
+  <title>Maestro 指挥家</title>
+  <rect width="96" height="96" rx="23" fill="#132039"/>
+  <path d="M21 53c3-16 16-28 32-31" fill="none" stroke="#FFB84D" stroke-width="6.5" stroke-linecap="round"/>
+  <path d="M43 75c16-3 28-15 31-31" fill="none" stroke="#FFB84D" stroke-width="6.5" stroke-linecap="round"/>
+  <path d="M25 71 71 25" stroke="#F5FAFF" stroke-width="7.5" stroke-linecap="round"/>
+  <path d="M21 75 33 63" stroke="#FFB84D" stroke-width="10" stroke-linecap="round"/>
+  <circle cx="71" cy="25" r="5.5" fill="#FFB84D"/>
+  <circle cx="24" cy="34" r="4.5" fill="#F5FAFF"/>
+  <circle cx="62" cy="72" r="4.5" fill="#F5FAFF"/>
+</svg>

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Maestro 指挥家"
+  short_description: "统一编排多模型 CLI 协作与编码派活，支持原生与 ACP 后端、Lanes 路由和主控验收"
+  default_prompt: "使用 $maestro 扫描并展示本机可用的 AI 编程 CLI、内置场景与 Lanes 路由，按我的需求编排多模型协作或派活验收。"
