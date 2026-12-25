@@ -1,4 +1,4 @@
 interface:
-  display_name: "Janitor 代码清道夫"
-  short_description: "开发收尾时核实过期注释、调试残留和局部技术债，验证清理前后的行为"
-  default_prompt: "使用 $janitor 为本次代码改动扫尾，清理过期注释和低风险技术债，验证行为并列出待确认项。"
+  display_name: "Janitor 项目清道夫"
+  short_description: "开发与交接收尾，清理代码、同步文档与规则，按需审计和整理项目记忆"
+  default_prompt: "使用 $janitor 为本次改动收尾，清理有证据的代码残留，同步受影响的文档与规则，验证行为并列出未核实项和临时文件候选。"
