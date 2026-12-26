@@ -28,7 +28,7 @@
     },
     {
       "name": "my-skills-git-commit",
-      "description": "生成或润色 Git 提交说明，按确认范围提交或推送已有提交。支持 Gitmoji、仓库规范和 Jira 格式。可指定 Jira 单号或从分支推断单号，并根据改动判断提交类型。只读历史、差异查询和单纯解决冲突不触发。",
+      "description": "用户要求“提交代码”“提交推送”、commit、commit and push、生成或润色提交信息、推送已有提交时使用。支持 Gitmoji、仓库规范和 Jira（含旧称 git-commit-jira），可推断单号与提交类型。只读历史、差异查询和单纯解决冲突不触发。",
       "version": "1.0.0",
       "category": "development",
       "source": "./skills/git-commit",

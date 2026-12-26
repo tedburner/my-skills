@@ -10,10 +10,10 @@ description: 统一编排本机已安装的 AI 编程 CLI（Codex、Claude Code�
 统一入口（纯 Python 3.9+ 标准库，无第三方依赖）：
 
 ```text
-python3 "<skill-dir>/scripts/maestro.py" <子命令>
+python "<skill-dir>/scripts/maestro.py" <子命令>
 ```
 
-> Windows 上若无 `python3`，替换为 `python` 或 `py -3`；`<skill-dir>` 为本 `SKILL.md` 所在目录。若当前运行在沙箱内，执行 `run` / `test` / `models` 时需申请在沙箱外运行。
+> 按环境可改用 `python3` 或 Windows 的 `py -3`；`<skill-dir>` 为本 `SKILL.md` 所在目录。若当前运行在沙箱内，执行 `run` / `test` / `models` 时需申请在沙箱外运行。
 
 ---
 
@@ -35,8 +35,8 @@ python3 "<skill-dir>/scripts/maestro.py" <子命令>
 首次使用或尚未初始化时，先运行一次扫描（耗时不足 1 秒）：
 
 ```text
-python3 "<skill-dir>/scripts/maestro.py" setup
-python3 "<skill-dir>/scripts/maestro.py" show
+python "<skill-dir>/scripts/maestro.py" setup
+python "<skill-dir>/scripts/maestro.py" show
 ```
 
 随后按意图选择对应路径：
@@ -64,9 +64,9 @@ python3 "<skill-dir>/scripts/maestro.py" show
 常用调用示例：
 
 ```text
-python3 "<skill-dir>/scripts/maestro.py" run review . "核对本次重构的边界条件与并发风险" --to codex
-python3 "<skill-dir>/scripts/maestro.py" run plan . "设计多租户缓存失效方案" --to antigravity --effort high
-python3 "<skill-dir>/scripts/maestro.py" run check . "复核修改后的方案" --resume codex:<session-id>
+python "<skill-dir>/scripts/maestro.py" run review . "核对本次重构的边界条件与并发风险" --to codex
+python "<skill-dir>/scripts/maestro.py" run plan . "设计多租户缓存失效方案" --to antigravity --effort high
+python "<skill-dir>/scripts/maestro.py" run check . "复核修改后的方案" --resume codex:<session-id>
 ```
 
 - **跳过自己**：若 `show` 中未自动标出“你自己”，调用时加 `--me <你的成员名>`。
@@ -82,7 +82,7 @@ python3 "<skill-dir>/scripts/maestro.py" run check . "复核修改后的方案" 
 1. **写自包含 Brief**：对方看不到当前对话。写清目标、现状、改动范围、不可触碰区域、项目**真实**门禁命令（从仓库配置确认，不臆测）、不提交要求与报告契约。
 2. **在干净目录派发**：优先使用独立 `git worktree` 或干净副本；按需通过 `--lane <通道>` 或 `--to <成员>` 派发：
    ```text
-   python3 "<skill-dir>/scripts/maestro.py" run work /path/to/worktree brief.txt --lane feature
+   python "<skill-dir>/scripts/maestro.py" run work /path/to/worktree brief.txt --lane feature
    ```
 3. **读取 `result.json`**：每次 `run` 都会原子写入 `result.json`（含 `status`、`sessionId`、`touchedFiles`、`readOnlyViolation`、`finalMessage`、`problems`）。退出码 `3` 表示触发了只读或擅自提交护栏，必须立即审查工作树。
 4. **独立验收**：亲自重跑项目测试/构建/Lint 门禁，对照 Brief 通读全部 Diff（含未跟踪文件与测试改动）。

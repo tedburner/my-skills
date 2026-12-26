@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read-only commit inspection. No network, staging or raw file excerpts."""
+"""Inspect local changes with optional excerpts or run a remote push preflight."""
 import argparse
 import json
 import os
@@ -9,12 +9,13 @@ import subprocess
 import sys
 
 LIMIT = 2 * 1024 * 1024
+OUTPUT_BUDGET = 10 * 1024
 PRIVATE = re.compile(r"(^|/)(\.env(?:\..*)?|.*(?:credential|service-account).*|id_rsa|id_ed25519|.*\.(?:pem|key|p12|pfx))$", re.I)
 SECRET = re.compile(
-    rb"""(?:password|passwd|secret|api[_-]?key|token|authorization|access[_-]?key(?:_id)?)["']?\s*[:=]\s*["'][^"'\s]{4,}["']"""
-    rb"|^[ \t]*[A-Z0-9_]*(?:PASSWORD|PASSWD|SECRET|API_KEY|TOKEN|ACCESS_KEY[A-Z0-9_]*)[ \t]*=[ \t]*[^\s#\"']{6,}"
-    rb"|\b(?:AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{20,}|sk-[A-Za-z0-9_-]{16,})\b"
-    rb"|://[^\s/:]+:[^\s/@]+@|-----BEGIN [^-\n]*PRIVATE KEY-----|Bearer\s+[A-Za-z0-9._~+/=-]{4,}", re.I | re.M)
+    rb"""(?P<assignment>(?:password|passwd|secret|api[_-]?key|token|authorization|access[_-]?key(?:_id)?)["']?\s*[:=]\s*["'][^"'\s]{4,}["'])"""
+    rb"|(?P<environment>^[ \t]*[A-Z0-9_]*(?:PASSWORD|PASSWD|SECRET|API_KEY|TOKEN|ACCESS_KEY[A-Z0-9_]*)[ \t]*=[ \t]*[^\s#\"']{6,})"
+    rb"|(?P<token>\b(?:AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{20,}|sk-[A-Za-z0-9_-]{16,})\b)"
+    rb"|(?P<connection>://[^\s/:]+:[^\s/@]+@)|(?P<private_key>-----BEGIN [^-\n]*PRIVATE KEY-----)|(?P<bearer>Bearer\s+[A-Za-z0-9._~+/=-]{4,})", re.I | re.M)
 NOISE = {".DS_Store", ".idea", ".vscode", "__pycache__", "Thumbs.db", ".zcode"}
 LOCKFILES = {
     "package-lock.json", "pnpm-lock.yaml", "yarn.lock", "bun.lockb",
@@ -34,7 +35,30 @@ def git(*args, optional=False):
     return proc.stdout
 
 
-def inspect(path, staged):
+def secret_locations(data, path, source, new_file):
+    """Compare index to HEAD and worktree to index. Never emit matched text."""
+    if not SECRET.search(data):
+        return
+    ranges = []
+    if not new_file:
+        args = ["--cached"] if source == "index" else []
+        patch = git("--literal-pathspecs", "diff", *args, "--no-color", "--no-ext-diff",
+                    "--no-textconv", "-U0", "--", path)
+        for hunk in re.finditer(rb"^@@ -[\d,]+ \+(\d+)(?:,(\d+))? @@", patch, re.M):
+            start = int(hunk[1])
+            ranges.append(range(start, start + int(hunk[2] or b"1")))
+    line, offset = 1, 0
+    for match in SECRET.finditer(data):
+        line += data.count(b"\n", offset, match.start())
+        offset = match.start()
+        end = line + match[0].count(b"\n")
+        added = new_file or any(r and line < r.stop and end >= r.start for r in ranges)
+        yield {"path": path, "source": source, "line": line, "rule": match.lastgroup,
+               "origin": "added" if added else "existing" if ranges else "unknown"}
+
+
+def inspect(path, source, new_file, risks):
+    staged = source == "index"
     file = Path(path)
     if PRIVATE.search(path):
         return "sensitive-name"
@@ -56,12 +80,14 @@ def inspect(path, staged):
         return "large"
     if b"\0" in data:
         return "binary"
-    if SECRET.search(data):
+    before = len(risks)
+    risks.extend(secret_locations(data, path, source, new_file))
+    if len(risks) > before:
         return "possible-secret"
     return None
 
 
-def changes():
+def changes(risks):
     fields = iter(git("status", "--porcelain=v1", "-zuall").split(b"\0"))
     for field in fields:
         if not field:
@@ -76,7 +102,9 @@ def changes():
             for i, label in enumerate(("index", "worktree")):
                 if xy[i] in " D" or (i == 0 and xy == "??"):
                     continue
-                flag = inspect(path, i == 0)
+                flag = inspect(path, label, xy[i] in "A?", risks)
+                if flag == "sensitive-name":
+                    risks.append({"path": path, "source": label, "rule": flag})
                 if flag:
                     item["flags"][label] = flag
         yield item
@@ -213,30 +241,29 @@ def jira_analysis(branch, head, scope):
              "scope": sorted(scope), "ranked": ranked, "review_key": lead})
 
 
-def diff_summary(files, scope, max_lines=120, total_budget=400):
+def diff_summary(files, scope, max_lines=120):
     staged_stat = git("diff", "--cached", "--stat", optional=True).decode(errors="replace").strip()
     worktree_stat = git("diff", "--stat", optional=True).decode(errors="replace").strip()
     by_path = {f["path"]: f for f in files}
     entries = []
-    remaining = total_budget
     for path in sorted(scope):
         info = by_path.get(path)
         if not info:
             continue
         flags = info.get("flags", {})
+        if info.get("conflict"):
+            entries.append({"path": path, "skipped": "conflict"})
+            continue
         if flags:
             entries.append({"path": path, "skipped": ",".join(sorted(set(flags.values())))})
             continue
         if Path(path).name in LOCKFILES:
             entries.append({"path": path, "skipped": "lockfile"})
             continue
-        if remaining <= 0:
-            entries.append({"path": path, "skipped": "budget-exceeded"})
-            continue
         xy = info["xy"]
         staged = xy[0] not in " ?"
         if staged:
-            raw = git("diff", "--cached", "--no-color", "--unified=2", "--", path, optional=True)
+            raw = git("--literal-pathspecs", "diff", "--cached", "--no-color", "--unified=2", "--", path, optional=True)
             mode = "staged"
         elif xy == "??":
             try:
@@ -246,21 +273,79 @@ def diff_summary(files, scope, max_lines=120, total_budget=400):
                 continue
             mode = "untracked"
         else:
-            raw = git("diff", "--no-color", "--unified=2", "--", path, optional=True)
+            raw = git("--literal-pathspecs", "diff", "--no-color", "--unified=2", "--", path, optional=True)
             mode = "worktree"
-        if SECRET.search(raw):
+        # Strip patch markers so anchored rules also catch removed assignments.
+        if SECRET.search(raw) or (mode != "untracked" and SECRET.search(re.sub(rb"^[+ -]", b"", raw, flags=re.M))):
             entries.append({"path": path, "skipped": "possible-secret"})
             continue
         lines = raw.decode(errors="replace").splitlines()
-        cap = min(max_lines, remaining)
-        clipped = len(lines) > cap
-        kept = lines[:cap]
-        remaining -= len(kept)
-        entry = {"path": path, "mode": mode, "lines": len(lines), "excerpt": "\n".join(kept)}
+        if mode != "untracked":
+            # Paths and modes are already present. Spend the excerpt on the hunk.
+            first = next((i for i, line in enumerate(lines) if line.startswith("@@ ")), 0)
+            lines = lines[first:]
+        excerpt = "\n".join(lines[:max_lines])
+        clipped = len(lines) > max_lines or len(excerpt) > OUTPUT_BUDGET
+        entry = {"path": path, "mode": mode, "lines": len(lines),
+                 "excerpt": excerpt[:OUTPUT_BUDGET]}
         if clipped:
             entry["truncated"] = True
         entries.append(entry)
     return {"staged_stat": staged_stat, "worktree_stat": worktree_stat, "files": entries}
+
+
+def compact(value):
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode("utf-8", "backslashreplace")
+
+
+def fit_diff(result, budget=OUTPUT_BUDGET):
+    """Budget the serialized JSON including escaping and newline. Preserve safety metadata."""
+    if len(compact(result)) + 1 <= budget:
+        return
+    summary = result["diff_summary"]
+    pending = []
+    for entry in summary["files"]:
+        if entry.get("excerpt"):
+            pending.append((entry, entry["excerpt"], entry.get("truncated", False)))
+            entry.update(excerpt="", truncated=True)
+    remaining = budget - len(compact(result)) - 1
+    if remaining < 0:
+        # Avoid duplicating paths and status fields in very large scopes.
+        summary["files"] = [e for e in summary["files"] if "skipped" in e]
+        summary["inline_excerpts"] = True
+        inventory = {f["path"]: f for f in result["files"]}
+        pending = [(inventory[e["path"]], text, clipped) for e, text, clipped in pending]
+        for entry, _, _ in pending:
+            entry.update(excerpt="", truncated=True)
+        remaining = budget - len(compact(result)) - 1
+        if remaining < 0:
+            for key in ("staged_stat", "worktree_stat"):
+                summary[key] = summary[key].split("\n")[-1]
+            summary["stats_shortened"] = True
+            remaining = budget - len(compact(result)) - 1
+        if remaining < 0:
+            for entry, _, _ in pending:
+                del entry["excerpt"], entry["truncated"]
+            del summary["inline_excerpts"]
+            summary["excerpts_omitted"] = len(pending)
+            if len(compact(result)) + 1 > budget:
+                result["over_budget"] = True
+            return
+    # Small excerpts release unused space to larger files.
+    pending.sort(key=lambda item: len(compact(item[1])))
+    for count, (entry, excerpt, clipped) in enumerate(pending):
+        share = remaining // (len(pending) - count)
+        lo, hi = 0, min(len(excerpt), share)
+        while lo < hi:
+            mid = (lo + hi + 1) // 2
+            if len(compact(excerpt[:mid])) - 2 <= share:
+                lo = mid
+            else:
+                hi = mid - 1
+        entry["excerpt"] = excerpt[:lo]
+        remaining -= len(compact(entry["excerpt"])) - 2
+        if lo == len(excerpt) and not clipped:
+            del entry["truncated"]
 
 
 def scan_diff_secrets(diff_bytes):
@@ -354,19 +439,21 @@ def main():
         report = push_check(branch, head, track, preferred_remote=args.remote)
         report["branch"] = branch
         report["head"] = head
-        print(json.dumps(report, indent=2, ensure_ascii=False))
+        sys.stdout.buffer.write(compact(report) + b"\n")
         return 0 if report["ready"] else 1
-    files = list(changes())
+    risks = []
+    files = list(changes(risks))
     scope = jira_scope(files, args.path)
     candidates, analysis = jira_analysis(branch, head, scope)
     guides = [name for name in ("AGENTS.md", "CLAUDE.md") if Path(name).is_file()]
     result = {"branch": branch, "head": head, "tracking": track,
-              "repo_guides": guides,
+              "repo_guides": guides, "risks": risks,
               "jira_candidates": candidates, "jira_analysis": analysis,
               "files": files, "conflicts": [f["path"] for f in files if f.get("conflict")]}
     if args.with_diff:
         result["diff_summary"] = diff_summary(files, scope, max_lines=max(1, args.max_diff_lines))
-    print(json.dumps(result, indent=2, ensure_ascii=False))
+        fit_diff(result)
+    sys.stdout.buffer.write(compact(result) + b"\n")
     return int(bool(result["conflicts"]))
 
 

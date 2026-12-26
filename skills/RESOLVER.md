@@ -8,14 +8,14 @@
 
 | 技能 | 命令 | 典型触发场景 | 明确排除（Not for） |
 |---|---|---|---|
-| `shipyard` | `/shipyard` | 需求落盘、HLD/LLD 设计、工单拆解、跨会话恢复与归档 | 口头快速讨论或无需文档落盘的小改动 |
-| `maestro` | `/maestro` | 多模型独立出方案/挑刺/审改动/对抗跑证，或派给外部 CLI 实现并验收 | 极小改动可直接完成，或用户要求当前助手亲自编写 |
+| `shipyard` | `/shipyard` | 独立方案落盘、HLD/LLD 设计、工单拆解、跨会话恢复与归档 | 沿用现有 OpenSpec 变更、口头讨论或无需文档的小改动 |
+| `maestro` | `/maestro` | 跨平台调用多模型独立出方案/挑刺/审改动/对抗跑证，或派给外部 CLI 实现并验收 | 极小改动可直接完成，或用户要求当前助手亲自编写 |
 | `minesweeper` | `/minesweeper` | 上线前只读排雷、变更风险评估、专项审查、已有告警分诊与历史复核 | 单个已发生故障调试、过期注释清理、直接改代码 |
-| `janitor` | `/janitor` | 开发/重构后扫尾、清残留/过期注释/死代码、同步文档与规则、整理记忆 | 常规功能开发调试、纯文稿润色、磁盘清理 |
-| `git-commit` | `/git-commit` | 检查暂存范围与敏感风险、按 Gitmoji/Jira/仓库规范拟稿、确认提交或推送 | 只读历史/差异查询、单纯解决合并冲突 |
+| `janitor` | `/janitor` | 开发/重构后跨目录盘点与扫尾、清残留/过期注释/死代码、同步文档与规则、整理记忆 | 常规功能开发调试、纯文稿润色、磁盘清理 |
+| `git-commit` | `/git-commit` | 提交代码、提交推送、脱敏定位风险、兼容旧称 git-commit-jira、按 Gitmoji/Jira/仓库规范拟稿、确认提交或推送 | 只读历史/差异查询、单纯解决合并冲突 |
 | `repo-architecture-flow` | `/repo-architecture-flow` | 扫描真实代码仓库，生成工程/手绘风架构图与对比图（SVG + Draw.io） | 纯文章/清单类信息图（无代码仓库证据） |
 | `tech-graph` | `/tech-graph` | 将技术文章、工具清单、选型资料绘制成信息图（SVG + PNG） | 从代码仓库提取真实架构拓扑 |
-| `article-translate` | `/article-translate` | 技术文章、文档、论文、博客、Newsletter 的三步精译或译文润色 | 单个词义查询或语法答疑 |
+| `article-translate` | `/article-translate` | 技术文章、文档、论文、博客、Newsletter 的三步精译、长文续译或译文润色 | 单个词义查询或语法答疑 |
 | `s3-upload` | `/s3-upload` | 预览并上传博客图片/附件到 COS/OSS/S3/R2、生成 Markdown 链接、删单对象 | 仅编辑本地文章或移除本地引用（不操作云端） |
 
 ---

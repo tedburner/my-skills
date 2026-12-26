@@ -1,5 +1,7 @@
 from pathlib import Path
+import os
 import runpy
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -35,14 +37,21 @@ class Distribution(unittest.TestCase):
     def test_setup_rule_script_idempotent_across_targets(self):
         script = ROOT / "scripts/setup-rule.sh"
         with tempfile.TemporaryDirectory() as tmp:
-            env = {"HOME": tmp, "PATH": "/usr/bin:/bin:/usr/local/bin"}
+            bash = shutil.which("bash") or "bash"
+            env = {"HOME": tmp, "TMPDIR": Path(tmp).as_posix(), "PATH": "/usr/bin:/bin:/usr/local/bin"}
+            if os.name == "nt":
+                # System32/bash.exe launches WSL and cannot use Windows script paths.
+                git_bash = Path(shutil.which("git")).parents[1] / "bin" / "bash.exe"
+                if git_bash.is_file():
+                    bash = str(git_bash)
+                env["SystemRoot"] = os.environ["SystemRoot"]
             for target in ("claude-code", "antigravity", "codex"):
                 for _ in range(2):
                     proc = subprocess.run(
-                        ["bash", str(script), "anti-patterns", target],
+                        [bash, str(script), "anti-patterns", target],
                         env=env,
                         capture_output=True,
-                        text=True,
+                        encoding="utf-8", errors="replace",
                     )
                     self.assertEqual(proc.returncode, 0, proc.stderr)
             self.assertTrue((Path(tmp) / ".claude/rules/anti-patterns.md").is_file())

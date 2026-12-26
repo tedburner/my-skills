@@ -40,10 +40,10 @@ ACP 后端通过 JSON-RPC 2.0 over stdio 通信，自动完成 `initialize`、`s
 
 ```text
 # 接入自定义 ACP Agent
-python3 "<skill-dir>/scripts/maestro.py" member my-agent acp -- /path/to/my-agent --acp
+python "<skill-dir>/scripts/maestro.py" member my-agent acp -- /path/to/my-agent --acp
 
 # 为已有 CLI 绑定独立的模型与环境变量文件（仅保存文件路径，建议 chmod 600）
-python3 "<skill-dir>/scripts/maestro.py" member claude-glm claude -- claude --env-file ~/.config/maestro/glm.env
+python "<skill-dir>/scripts/maestro.py" member claude-glm claude -- claude --env-file ~/.config/maestro/glm.env
 ```
 
 `env-file` 格式为标准 `KEY=VALUE`（支持 `#` 注释与可选 `export ` 前缀）。

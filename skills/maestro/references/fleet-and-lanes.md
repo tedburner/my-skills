@@ -13,7 +13,7 @@
 | 3 | 全局共享（`global`） | `~/.config/maestro/config.json` 的 `lanes` | 默认所有席位共享 |
 
 > **信任门禁（Fail Closed）**：项目目录中的 `.maestro/config.json` 若来自外部克隆或被手工编辑，其内容哈希会与 `<git-dir>/maestro/project-config.sha256` 不匹配，脚本会直接拒绝调度，直到你审阅文件、经用户确认后执行：
-> `python3 "<skill-dir>/scripts/maestro.py" lane approve --cwd <仓库目录>`
+> `python "<skill-dir>/scripts/maestro.py" lane approve --cwd <仓库目录>`
 
 ---
 
@@ -33,9 +33,9 @@
    - 未经用户回答的参数直接省略，让目标 CLI 使用其自身默认配置（OpenCode 新会话除外，必须由用户确认 `provider/model`）。
 4. **批准后写入并核验**：
    ```text
-   python3 "<skill-dir>/scripts/maestro.py" lane set feature --member codex --effort high --scope global
-   python3 "<skill-dir>/scripts/maestro.py" lane set tests --member opencode --model <provider/model> --variant medium --scope global
-   python3 "<skill-dir>/scripts/maestro.py" lane list --cwd .
+   python "<skill-dir>/scripts/maestro.py" lane set feature --member codex --effort high --scope global
+   python "<skill-dir>/scripts/maestro.py" lane set tests --member opencode --model <provider/model> --variant medium --scope global
+   python "<skill-dir>/scripts/maestro.py" lane list --cwd .
    ```
 
 ---

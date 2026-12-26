@@ -31,6 +31,7 @@ class GitInspection(unittest.TestCase):
                               env=self.env, capture_output=True)
         self.assertEqual(proc.returncode, expected, proc.stderr)
         self.assertNotIn(b"FAKE_VALUE", proc.stdout)
+        self.output_size = len(proc.stdout)
         return json.loads(proc.stdout) if proc.stdout.strip() else proc.stderr.decode(errors="replace")
 
     def test_jira_candidates_by_source(self):
@@ -189,10 +190,50 @@ class GitInspection(unittest.TestCase):
         self.assertEqual(by_path["package-lock.json"]["skipped"], "lockfile")
         self.assertEqual(by_path["secret.txt"]["skipped"], "possible-secret")
 
+    def test_compact_diff_shares_utf8_budget(self):
+        for n in range(20):
+            (self.root / f"part-{n}.txt").write_text(('长"\\' * 3000 + "\n") * 3, encoding="utf-8")
+        result = self.inspect(0, "--with-diff")
+        self.assertLessEqual(self.output_size, 10240)
+        entries = result["diff_summary"]["files"]
+        self.assertEqual(len(entries), 20)
+        self.assertTrue(all(e["excerpt"].startswith("长") and e["truncated"] for e in entries))
+
+    def test_large_scope_preserves_inventory_and_risks(self):
+        for n in range(83):
+            (self.root / f"module-{n}.py").write_text("print(42)\n", encoding="utf-8")
+        (self.root / ".env").touch()
+        result = self.inspect(0, "--with-diff")
+        self.assertLessEqual(self.output_size, 10240)
+        self.assertEqual(len(result["files"]), 84)
+        self.assertEqual(result["risks"][0]["rule"], "sensitive-name")
+        self.assertTrue(result["diff_summary"]["inline_excerpts"])
+        self.assertEqual(sum(bool(f.get("excerpt")) for f in result["files"]), 83)
+
+    def test_redacted_risk_origins_and_removed_secret(self):
+        old = 'token="FAKE_VALUE"\n'
+        self.commit(old + "base\n")
+        file = self.root / "file.txt"
+        file.write_text(old + "changed\n", encoding="utf-8")
+        self.git("add", "file.txt")
+        file.write_text(old + 'password="FAKE_VALUE"\n', encoding="utf-8")
+        result = self.inspect(0, "--with-diff")
+        risks = result["risks"]
+        self.assertEqual([(r["source"], r["line"], r["origin"]) for r in risks],
+                         [("index", 1, "existing"), ("worktree", 1, "existing"),
+                          ("worktree", 2, "added")])
+        self.assertTrue(all(r["rule"] == "assignment" for r in risks))
+        file.write_text("safe\n", encoding="utf-8")
+        self.git("add", "file.txt")
+        result = self.inspect(0, "--with-diff")
+        self.assertEqual(result["diff_summary"]["files"][0]["skipped"], "possible-secret")
+
     def test_push_check_ready_diverged_and_secret_block(self):
         self.git("branch", "-m", "main")
         self.commit("base", "app.py", ":tada: init")
-        bare = self.root.parent / "bare_remote.git"
+        remote = tempfile.TemporaryDirectory()
+        self.addCleanup(remote.cleanup)
+        bare = Path(remote.name) / "bare_remote.git"
         subprocess.run(["git", "init", "--bare", str(bare)], capture_output=True, check=True, env=self.env)
         self.git("remote", "add", "origin", str(bare))
 
